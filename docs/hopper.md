@@ -18,6 +18,16 @@ Tracking: [creature-console#303](https://github.com/opsnlops/creature-console/is
   World assumes April is in the car whoever is driving it.
 - **Home is not a place pin.** The house stays the judge of home, as it is today.
 
+## Decisions (April, 2026-11-28)
+
+- **The car may name a stop after one of the World's own place pins.** The World still owns
+  places: the pins, their names and radii. The car only uses the data the World provides. It
+  fetches the pins (`GET /world/v1/facts?predicate_prefix=place.`), and when it parks inside a
+  pin's circle it says which: the pin's `place_id` and the World's name for it (`place.name`, or
+  the id's slug when the pin has no name). Never a coordinate, and never a place the World
+  doesn't have. The matching runs on the Pi, so a stop is named even with no signal; the name
+  reaches the World with the queued events.
+
 ## Getting there
 
 The car always goes through creature-proxy, at home and on the road (April, 2026-11-27):
@@ -79,7 +89,7 @@ time.
 |---|---|---|---|
 | `car.on` | `character:hopper` | — | The car is on and the Pi has booted |
 | `car.trip_started` | `character:hopper` | `trip_id`, `from_home` | The car started driving (after switching on, or after a stop). `from_home` comes from the car's own near-home flag: a yes or no, never a position |
-| `car.parked` | `character:hopper` | `reason`? | In park and stopped. `reason: "power_lost"` when the car sends it because power went while driving; absent for a normal park |
+| `car.parked` | `character:hopper` | `reason`?, `place_id`?, `place`? | In park and stopped. `reason: "power_lost"` when the car sends it because power went while driving; absent for a normal park. `place_id` and `place` when the car stopped inside one of the World's place pins (see the decisions of 2026-11-28) |
 | `car.april_out` | `character:hopper` | — | Telematics went quiet and the seat is empty |
 | `car.off` | `character:hopper` | — | The car is in standby |
 | `car.shutdown_soon` | `character:hopper` | `seconds_left` | Power lost; the Pi will power off |
@@ -102,19 +112,23 @@ opening `car.trip_started`. All values are whole numbers except the times:
   "distance_mi": 21, "driving_minutes": 38, "max_speed_mph": 61,
   "state_of_charge_percent_start": 80, "state_of_charge_percent_end": 72, "range_mi_used": 25,
   "outside_temperature_f_min": 44, "outside_temperature_f_max": 51,
-  "stops": [{"started_at": "…", "ended_at": "…", "minutes": 9}]
+  "stops": [{"started_at": "…", "ended_at": "…", "minutes": 9,
+             "place_id": "place:the-goose", "place": "The Goose"}]
 }
 ```
 
-The World names the stops by matching their times against April's `presence.place`
-history, once the car's fixes are switched on. Later the summary may carry
+A stop carries `place_id` and `place` when the car parked inside one of the World's place pins;
+a stop at no pin has neither. The World may still name the other stops by matching their times
+against April's `presence.place` history, once the car's fixes are switched on. Later the summary may carry
 `roads: ["Highway 20", …]` (in driving order, no repeats) from map matching on the Pi. April
 will be asked before a mind first sees a route.
 
 Rules for the car side:
 
-- **No position anywhere but `person.located`.** No place slugs and no coordinates in any other
-  event. Place matching happens in the World.
+- **No position anywhere but `person.located`.** No coordinates in any other event. The one
+  exception to "no places": `car.parked` and the summary's stops may carry a `place_id` and
+  `place` copied from the World's own place pins, as above. The car never invents a place, a
+  name or a slug of its own.
 - **Send readings on change, not on every sample.** As the house does: a reading goes when it
   has moved at least a minimum change from the last value sent. The unit is part of the
   predicate's name, matching the house (`environment.temperature_f`). All are whole numbers:
