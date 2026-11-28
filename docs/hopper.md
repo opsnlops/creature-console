@@ -113,7 +113,7 @@ opening `car.trip_started`. All values are whole numbers except the times:
   "state_of_charge_percent_start": 80, "state_of_charge_percent_end": 72, "range_mi_used": 25,
   "outside_temperature_f_min": 44, "outside_temperature_f_max": 51,
   "stops": [{"started_at": "…", "ended_at": "…", "minutes": 9,
-             "place_id": "place:the-goose", "place": "The Goose"}]
+             "place_id": "place:goose", "place": "The Goose"}]
 }
 ```
 
