@@ -68,9 +68,11 @@ struct Librarian: Sendable {
             span.attributes["librarian.asked"] = asked.count
             let heard = await fetchHeard(day: day)
             span.attributes["librarian.heard"] = heard?.lines.count ?? 0
+            let unseen = await fetchUnseen(learned: learned, merged: merged)
+            span.attributes["librarian.unseen"] = unseen.count
             let transcript = Self.transcript(
                 learned: learned, overwritten: overwritten, kinds: kinds,
-                candidates: candidates, asked: asked, heard: heard, name: name)
+                candidates: candidates, asked: asked, heard: heard, unseen: unseen, name: name)
             let data = try await GenAI.invokeAgent(
                 name, conversationID: "librarian:\(day):\(run.rawValue)", kind: .memory,
                 capture: capture, model: model.modelName, outputType: "json"
@@ -79,7 +81,7 @@ struct Librarian: Sendable {
             }
             let proposal = Self.proposal(
                 from: data, learned: learned, overwritten: overwritten, candidates: candidates,
-                meant: Set(kindPage.kinds.map(\.predicate)))
+                meant: Set(kindPage.kinds.map(\.predicate)), unseen: unseen)
             span.attributes["librarian.rewrites"] = proposal.rewrites.count
             span.attributes["librarian.renames"] = proposal.renames.count
             span.attributes["librarian.retires"] = proposal.retires.count
@@ -196,7 +198,7 @@ struct Librarian: Sendable {
     static func transcript(
         learned: [Fact], overwritten: [OverwrittenFact], kinds: [FactKind],
         candidates: [KindCandidate] = [], asked: [String] = [], heard: Heard? = nil,
-        name: String
+        unseen: [Unseen] = [], name: String
     ) -> [LocalLLMClient.Message] {
         [
             .init(role: .system, content: instructions(name: name)),
@@ -204,7 +206,7 @@ struct Librarian: Sendable {
                 role: .user,
                 content: record(
                     learned: learned, overwritten: overwritten, kinds: kinds,
-                    candidates: candidates, asked: asked, heard: heard)),
+                    candidates: candidates, asked: asked, heard: heard, unseen: unseen)),
         ]
     }
 
@@ -249,7 +251,9 @@ struct Librarian: Sendable {
         - Same is for ids that are one thing: one place, one person, one plan. Sure only when \
         the record itself says so - the same name, the same description - or April did. Never \
         sure about a person from a role alone: two people can both clean a house. When not \
-        sure, it is a question.
+        sure, it is a question. An id listed as holding only memories or a pin may be one of \
+        them: by its id alone it is sure only when the names plainly match \
+        (thing:the-goose and place:the-goose); when one is a pinned place, keep that one.
         - A rename is for an id filed as the wrong kind: a restaurant, a church, a town, or a \
         ferry filed as a person - person:rocket-taco is place:rocket-taco. Rename only from \
         the ids listed as maybe the wrong kind, and only when what is said of it shows it is \
@@ -274,7 +278,8 @@ struct Librarian: Sendable {
     /// what she said to the birds that day (#254).
     static func record(
         learned: [Fact], overwritten: [OverwrittenFact], kinds: [FactKind],
-        candidates: [KindCandidate] = [], asked: [String] = [], heard: Heard? = nil
+        candidates: [KindCandidate] = [], asked: [String] = [], heard: Heard? = nil,
+        unseen: [Unseen] = []
     ) -> String {
         var lines = ["What the minds kept, and what you filed before, by subject:"]
         let bySubject = Dictionary(grouping: learned, by: \.subjectID)
@@ -297,6 +302,15 @@ struct Librarian: Sendable {
                         + "\"\(text(of: item.replaced.value))\" (\(who(item.replaced))) "
                         + "was replaced by [\(item.by.factID.rawValue)] \"\(text(of: item.by.value))\" "
                         + "(\(who(item.by)))")
+            }
+        }
+        if !unseen.isEmpty {
+            lines.append("")
+            lines.append(
+                "Ids with nothing kept on them - only the birds' memories, or a place's pin - "
+                    + "by id alone (one may be the same as another, or as an id above):")
+            for item in unseen {
+                lines.append("  \(item.id.rawValue)" + (item.pinned ? " (a pinned place)" : ""))
             }
         }
         if !candidates.isEmpty {
@@ -390,7 +404,7 @@ struct Librarian: Sendable {
     /// in `meant` - each of those the review would guard, and April could not apply.
     static func proposal(
         from data: Data, learned: [Fact], overwritten: [OverwrittenFact],
-        candidates: [KindCandidate] = [], meant: Set<String> = []
+        candidates: [KindCandidate] = [], meant: Set<String> = [], unseen: [Unseen] = []
     )
         -> Proposal
     {
@@ -404,6 +418,8 @@ struct Librarian: Sendable {
         }
         let known = Set(learned.map(\.factID) + overwritten.map(\.by.factID))
         let subjects = Set(learned.map(\.subjectID))
+        // Only a same may name an id that holds nothing kept: there is nothing to rewrite (#309).
+        let listed = Set(unseen.map(\.id))
         var touched: Set<FactID> = []
         var changes = 0
         func string(_ value: WorldJSONValue?) -> String? {
@@ -469,7 +485,8 @@ struct Librarian: Sendable {
             }
             let ids = raw.compactMap { string($0).flatMap(EntityID.init(rawValue:)) }
             guard ids.count >= 2, ids.count == raw.count, Set(ids).count == ids.count,
-                ids.contains(keep), ids.allSatisfy(subjects.contains)
+                ids.contains(keep),
+                ids.allSatisfy({ subjects.contains($0) || listed.contains($0) })
             else {
                 proposal.dropped += 1
                 continue
@@ -511,6 +528,64 @@ struct Librarian: Sendable {
             proposal.questions = raw.compactMap(string)
         }
         return proposal
+    }
+
+    // MARK: - Ids with nothing kept
+
+    /// An id the record holds nothing kept on - only the birds' memories, or a place's pin -
+    /// shown by id alone so a duplicate can be seen (#309). On 2026-11-28 April's church was
+    /// five ids, four of them only memories: the librarian saw one, so it never merged them.
+    struct Unseen: Equatable, Sendable {
+        var id: EntityID
+        var pinned: Bool
+    }
+
+    /// The most such ids one night lists: there were 304 on 2026-11-28.
+    static let maximumUnseen = 600
+
+    /// Every id that holds memories or a pin and nothing kept, by id: never a bird (a bird is
+    /// never merged away) and never an id already merged. What the memories say and where a
+    /// pin is never leave the World.
+    static func unseen(memories: [Fact], pins: [Fact], learned: [Fact], merged: Set<EntityID>)
+        -> [Unseen]
+    {
+        let seen = Set(learned.map(\.subjectID)).union(merged)
+        let pinned = Set(pins.filter { $0.value != .null }.map(\.subjectID))
+        let held = Set(memories.map(\.subjectID)).union(pinned)
+        return held.filter { !seen.contains($0) && !$0.rawValue.hasPrefix("character:") }
+            .sorted { $0.rawValue < $1.rawValue }.prefix(maximumUnseen)
+            .map { Unseen(id: $0, pinned: pinned.contains($0)) }
+    }
+
+    /// The ids with nothing kept; none when the World cannot say, and the night files without.
+    private func fetchUnseen(learned: [Fact], merged: Set<EntityID>) async -> [Unseen] {
+        do {
+            let memories = try await facts(withPrefix: "memory.")
+            let pins = try await facts(withPrefix: WorldFacts.placeGeo)
+            return Self.unseen(memories: memories, pins: pins, learned: learned, merged: merged)
+        } catch {
+            logger.warning(
+                "The world could not list the ids with only memories or a pin; filing without",
+                metadata: ["error": "\(error)"])
+            return []
+        }
+    }
+
+    /// Every current fact under `prefix` the room holds, paged.
+    private func facts(withPrefix prefix: String) async throws -> [Fact] {
+        var facts: [Fact] = []
+        var after: FactID?
+        repeat {
+            let page: WorldFactPage = try await get(
+                "facts",
+                query: [
+                    URLQueryItem(name: "predicate_prefix", value: prefix),
+                    URLQueryItem(name: "limit", value: "500"), Self.roomOnly,
+                ] + (after.map { [URLQueryItem(name: "after_fact_id", value: $0.rawValue)] } ?? []))
+            facts += page.facts
+            after = page.hasMore ? page.nextFactID : nil
+        } while after != nil
+        return facts
     }
 
     // MARK: - The record

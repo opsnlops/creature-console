@@ -19,6 +19,22 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
+### 0.0e The librarian sees ids that hold only memories or a pin — 2026-11-28 (#309)
+
+Agent `2.110.5`. The librarian was shown only kept facts, memories aside, so an id holding only
+memories or a pin was invisible. On 2026-11-28 April's church was five ids and her grocery store
+had a second pinned id, and no night had proposed a merge. Each night now lists those ids by id
+alone (304 of them that day), and a `same` may name them. After deploying, the next nightly
+filing should propose merges among them. Read it in the Nightly panel.
+
+### 0.0d A duplicate can join a character — 2026-11-28 (#306)
+
+World `0.75.7`. The birds knew Hopper, April's car, as `thing:hopper`, while the car writes to
+`character:hopper`, so "what did Hopper say?" never reached his trips. "Birds are never merged"
+also refused merging a duplicate *into* a character. Now only a merge that would merge a bird
+away is guarded, and a merge into a character never starts checked. After deploying: file and
+apply `thing:hopper` into `character:hopper`. `character:hopper` also carries a `vehicle.identity`
+fact (given 2026-11-28 by agent:claude-code) so a search for "Hopper" finds him.
 ### 0.0c Hopper, April's car, has a contract with the World — 2026-11-27 (#303)
 
 No code yet. [hopper.md](hopper.md) holds the agreed contract with the car (the `hopper`
