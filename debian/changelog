@@ -1,3 +1,12 @@
+creature-cli (2.110.5+world0.75.7+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
+
+  * creature-agent: the librarian sees the ids that hold only the birds'
+    memories or a place's pin, by id alone, and may propose merging them.
+    It was shown only kept facts, so one place under five such ids was never
+    seen twice and never merged (#309).
+
+ -- April White <april@creature.engineering>  Sat, 28 Nov 2026 14:26:06 -0800
+
 creature-cli (2.110.4+world0.75.7+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
 
   * creature-world: a duplicate can be merged into a character. The birds

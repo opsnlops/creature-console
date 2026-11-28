@@ -693,7 +693,9 @@ Beaky's five minutes after she kept it. Two things keep learning durable:
   reads every current fact a mind kept (`GET /v1/facts?origin_prefix=mind:`), what a later
   keeping replaced in the last day (`/v1/facts/overwritten`), and the meanings of the families
   in use (a World that cannot say what was replaced has the rest filed without it, with a
-  warning, since `2.110.4`, #300), and asks its memory model - batched when it can be - for a proposal: rewrites (facts
+  warning, since `2.110.4`, #300), and the ids that hold only the birds' memories or a place's
+  pin and nothing kept, by id alone (`2.110.5`, #309: never what the memories say, never where
+  a pin is; a same may name them, so five ids for one place can be seen side by side), and asks its memory model - batched when it can be - for a proposal: rewrites (facts
   on one topic folded into one, under one name), retires (no longer so), same (ids that are one
   thing; *sure* only when the record says so, never a person from a role alone), kinds (a
   meaning per family), and questions for April. The answer is held to the record: only ids it
