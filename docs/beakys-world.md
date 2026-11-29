@@ -19,6 +19,14 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
+### 0.0f The car's GPS says where April is — 2026-11-28 (#310)
+
+World `0.76.0`, World Viewer `0.27.0`. While Hopper is on, or was on in the last 2 hours, his
+fixes place April and her phone's are held; after that the phone counts again (flights). Driving
+past a pin never places her; the park fix does. Pins April places by hand may be 30 m (the
+Viewer's map allows it). After deploying: tell the car side `send_locations` may go on, then
+watch `presence.place` on the next drive in the Viewer. Plan: [car-fixes-plan.md](car-fixes-plan.md).
+
 ### 0.0e The librarian sees ids that hold only memories or a pin — 2026-11-28 (#309)
 
 Agent `2.110.5`. The librarian was shown only kept facts, memories aside, so an id holding only

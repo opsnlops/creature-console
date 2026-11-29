@@ -57,6 +57,13 @@ public enum WorldFacts {
     /// Where a person's phone says they are: `{latitude, longitude, accuracy_m}`, from the
     /// house (#248). The world's alone, always: a bird is told a place, never a point.
     public static let locationGPS = "location.gps"
+    /// Where a person's car says they are: `{latitude, longitude, accuracy_m}`, from the car's
+    /// own GPS while she drives and once when it parks (#310). It stands until the car's next
+    /// fix: parked, it is still where the car is. The world's alone, always.
+    public static let locationCarGPS = "location.car_gps"
+    /// On a car's id, whether it is driving: true from `car.trip_started`, false from
+    /// `car.parked` (#310). The world's alone: it decides whose fix says where April is.
+    public static let carDriving = "car.driving"
     /// Where a person is while out: a link to the place - `person:april presence.place =
     /// place:dentist` - kept by a bird from April's word, for a couple of hours (#248). The
     /// house's arrival or departure ends it, as every reported `presence.*`.
@@ -256,6 +263,9 @@ public enum WorldFacts {
             "a package the carrier says it delivered to the house, in the last few hours",
         locationGPS:
             "where a person's phone says they are: latitude, longitude, and how sure, in meters; the world's alone",
+        locationCarGPS:
+            "where a person's car says they are: latitude, longitude, and how sure, in meters; the world's alone",
+        carDriving: "whether the car is driving right now; the world's alone",
         placeGeo:
             "where a place April taught is: a point and how far it reaches, from her phone each time she said she was there; the world's alone",
         entitySameAs:
@@ -401,4 +411,14 @@ public enum HouseEvents {
         gameScheduled, gameStarted, gameFinal, gameScored, gameScoreCorrected, gamePossession,
         gameReviewed, gamePenalty, gameFirstDown, gamePlay,
     ]
+}
+
+/// The events a car posts (#303, `docs/hopper.md`): its own state, on its character's id.
+/// April's position comes as `person.located` from the same source, `kind` `car` (#310).
+public enum CarEvents {
+    public static let sourceKind = "car"
+    /// The car started driving, after switching on or after a stop.
+    public static let tripStarted = WorldEventType(rawValue: "car.trip_started")!
+    /// In park and stopped.
+    public static let parked = WorldEventType(rawValue: "car.parked")!
 }

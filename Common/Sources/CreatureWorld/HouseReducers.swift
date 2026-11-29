@@ -72,7 +72,8 @@ struct HouseReducer: WorldReducer {
             ])
         case HouseEvents.personLocated:
             // Where her phone is, for the world alone (#248). Half an hour: the house tells a
-            // fix again every ten minutes, so an older one has lost the phone.
+            // fix again every ten minutes, so an older one has lost the phone. A car's fix is
+            // kept apart, and stands until its next: parked, it is still where the car is (#310).
             guard case .number(let latitude)? = event.payload["latitude"],
                 case .number(let longitude)? = event.payload["longitude"]
             else { return WorldReduction() }
@@ -81,6 +82,12 @@ struct HouseReducer: WorldReducer {
             ]
             if case .number(let accuracy)? = event.payload["accuracy_m"] {
                 value["accuracy_m"] = .number(accuracy)
+            }
+            if event.source.kind == CarEvents.sourceKind {
+                // Its source ties it to the car's own `car.driving`.
+                var fix = try fact(WorldFacts.locationCarGPS, .object(value))
+                fix.origin = event.source.id
+                return WorldReduction(changedFacts: [fix])
             }
             return WorldReduction(changedFacts: [
                 try fact(WorldFacts.locationGPS, .object(value), validFor: Self.fixLifetime)
@@ -146,4 +153,23 @@ struct HouseReducer: WorldReducer {
     /// How long a phone's fix stands (#248).
     static let fixLifetime: TimeInterval = 30 * 60
     static let requestLifetime: TimeInterval = 120
+}
+
+/// Whether a car is driving (#310): `car.driving` on its id, true from `car.trip_started` and
+/// false from `car.parked`. The world reads it to know whose fix says where April is.
+struct CarReducer: WorldReducer {
+    let eventTypes: Set<WorldEventType> = [CarEvents.tripStarted, CarEvents.parked]
+
+    func reduce(_ event: WorldEventEnvelope) throws -> WorldReduction {
+        guard let car = event.subjectIDs.first else { return WorldReduction() }
+        return WorldReduction(changedFacts: [
+            try Fact(
+                subjectID: car, predicate: WorldFacts.carDriving,
+                value: .bool(event.type == CarEvents.tripStarted),
+                epistemic: try EpistemicState(type: .observed, confidence: 1),
+                validFrom: event.occurredAt, derivedFrom: [.event(event.eventID)],
+                producer: FactProducer(kind: "reducer", id: "car", version: "1"),
+                origin: event.source.id)
+        ])
+    }
 }

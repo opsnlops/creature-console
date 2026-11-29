@@ -153,8 +153,13 @@ Rules for the car side:
 - **Places.** `PlaceInferenceRule` already turns each `person.located` into `presence.place` on
   April, using the taught place pins. Car fixes use the same path as the phone's. The pins never
   leave the server.
-- **Car or phone.** Between `car.trip_started` and `car.parked` the World trusts the car's fixes
-  for April and holds the phone's. From `car.parked` on, the phone counts again. *(To build.)*
+- **Car or phone** (World `0.76.0`, #310). The car's fixes say where April is while the car is
+  driving and for 2 hours after its last fix; the phone's are held, unless one is well away from
+  the parked car. After that the phone counts again, so places work after a flight. A fix while
+  driving can end a place but never start one: the park fix (up to 2 minutes before
+  `car.parked`) places her. **So the car must send one `person.located` as it parks**, as the
+  table says. A park told late still counts if the car has sent nothing since and is not
+  driving. Details: `docs/car-fixes-plan.md`.
 - **Leaving and coming home.** A `car.trip_started` with `from_home` reaches Hopper's mind as
   news: April and he are heading out, and he tells the flock. The house's own word that April
   left (`person.left`) joins the same scene; it never opens a second one. A `car.trip_summary`
