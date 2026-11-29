@@ -284,6 +284,7 @@ public enum WorldKnowledgeLimits {
     /// point (#248).
     public static let worldOnlyPredicates: Set<String> = [
         WorldFacts.entitySameAs, WorldFacts.locationGPS, WorldFacts.placeGeo,
+        WorldFacts.locationCarGPS, WorldFacts.carDriving,
     ]
     /// Events whose payload is the world's alone: a mind never sees them, not in its story
     /// and not in its timeline (#248).

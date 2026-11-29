@@ -1,3 +1,16 @@
+creature-cli (2.110.5+world0.76.0+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
+
+  * creature-world: the car's GPS says where April is while the car is on or
+    was on in the last two hours; her phone's does once it has been off a
+    while, so places can be taught after a flight. A car's fix while driving
+    can end a place but never start one: arriving comes from the fix it sends
+    as it parks. A fix told more than fifteen minutes late places no one,
+    unless it is the car's park and the car is still there. A pin placed by
+    hand may now reach as little as 30 m; one learned from a fix keeps 75 m
+    (#310).
+
+ -- April White <april@creature.engineering>  Sat, 28 Nov 2026 16:43:49 -0800
+
 creature-cli (2.110.5+world0.75.7+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
 
   * creature-agent: the librarian sees the ids that hold only the birds'

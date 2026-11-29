@@ -1189,12 +1189,35 @@ hour and a place is pinned only when it is taught soon after she arrives.
 "longitude", "radius_m", "placed_by"}` puts a taught place where she dropped it on the
 Viewer's map: a `facts.given` of `place.geo` from `placed_by` (kind `person`, reported), caused
 by the pin it replaces. It is built by the same `PlacePin` the rule uses, with the radius held
-to 75–500 m (`PlacePlacement.reach`), the fixes and the teacher kept, and `placed_by` added.
+to 75–500 m (`PlacePlacement.reach`; 30–500 m since `0.76.0`), the fixes and the teacher kept, and `placed_by` added.
 Only a Wizard (`wizard:`) may place, only a point on the Earth with a radius in meters (400
 otherwise), and only a place the world has pinned (404 otherwise: adding one by hand is not
 built). It answers with the cast's acceptance. Then "Keep mine": a teaching within 1 km of a
 placed pin counts the fix and the bird but leaves the point and the radius where she put them,
 and one farther off pins it afresh, no longer placed.
+
+**The car's GPS over the phone's** (`0.76.0`, #310, docs/car-fixes-plan.md). Hopper's GPS is good
+to a few meters; the phone's is often 30–60 m off, too far to tell two shops apart.
+- **Whose fix.** A `person.located` whose `source.kind` is `car` becomes `location.car_gps` on
+  April, with no end: parked, it is still where the car is. The phone's stays `location.gps`.
+  `car.trip_started` and `car.parked` keep `car.driving` (true or false) on the car's id
+  (`CarReducer`). The two share the car's source as their `origin`, which is how the World knows
+  which car goes with the fix. All three are world-only.
+- **Which fix says where she is** (`PlaceFixes.choose`), at the fix's own time:
+  - the car's, while its last fix is at most 2 hours old: driving, or parked for a meal or the
+    gym;
+  - unless the car is parked and a newer phone fix is farther from it than both fixes' doubt
+    plus 150 m (she walked off, or someone else drove her);
+  - otherwise the phone's, while it is at most 15 minutes old. The car has been off a while, so
+    after a flight the phone places her, and teaches places, again.
+- **Driving past is not arriving.** While the car drives, its fix can end the place she is at
+  but never start one. Arriving comes from the park fix: a car fix up to 2 minutes before
+  `car.parked`, whichever of the two arrives first. `PlaceInferenceRule` hears `car.parked` too.
+- **Late fixes.** A fix that arrives more than 15 minutes after it was taken is recorded with
+  its true time but places no one. The exception is the car's park, when the car has sent no fix
+  since and is not driving (signal lost in a garage): it is still true, and places her.
+- **Teaching** pins at the same chosen fix. A pin learned from a fix keeps its 75 m floor
+  (`PlacePin.taughtMinimumRadius`); one April places by hand may reach as little as 30 m.
 
 **The day's record is the minds' view** (`0.62.1`, #244). `GET /v1/days/{day}` and
 `query_day` leave out every world-only kind: the glossary's world-audience kinds (`contact.*`

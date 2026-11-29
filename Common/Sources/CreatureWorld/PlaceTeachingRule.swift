@@ -1,7 +1,8 @@
 import Foundation
 import WorldCore
 
-/// A phone's fix, as the world keeps it in `location.gps` (#248).
+/// A fix, as the world keeps it: the phone's in `location.gps` (#248), the car's in
+/// `location.car_gps` (#310).
 struct PhoneFix: Equatable, Sendable {
     var latitude: Double
     var longitude: Double
@@ -16,10 +17,11 @@ struct PhoneFix: Equatable, Sendable {
         self.at = at
     }
 
-    /// The fix a `location.gps` fact holds; nil for anything else, or a fix that does not say
-    /// how sure it is.
+    /// The fix a `location.gps` or `location.car_gps` fact holds; nil for anything else, or a
+    /// fix that does not say how sure it is.
     init?(_ fact: Fact) {
-        guard fact.predicate == WorldFacts.locationGPS, case .object(let fields) = fact.value,
+        guard [WorldFacts.locationGPS, WorldFacts.locationCarGPS].contains(fact.predicate),
+            case .object(let fields) = fact.value,
             case .number(let latitude)? = fields["latitude"],
             case .number(let longitude)? = fields["longitude"],
             case .number(let accuracy)? = fields["accuracy_m"]
@@ -42,8 +44,10 @@ struct PlacePin: Equatable, Sendable {
     /// where her phone was.
     var placedBy: String?
 
-    /// The least a taught place reaches and the most, the same for April's hand on the map.
-    static let minimumRadius = PlacePlacement.reach.lowerBound
+    /// The least a place learned from a fix reaches - a building and its parking lot, since a
+    /// phone may be off by that much - and the most. April's hand on the map may go smaller
+    /// (`PlacePlacement.reach`, #310).
+    static let taughtMinimumRadius: Double = 75
     static let maximumRadius = PlacePlacement.reach.upperBound
     /// Taught farther than this from its pin, a place has moved, or was taught by mistake: the
     /// newest word wins, and it is pinned afresh.
@@ -96,7 +100,7 @@ struct PlacePin: Equatable, Sendable {
     /// fixes, its reach grown to cover where the old circle was and where she is now. A pin she
     /// placed by hand stays where she put it, and only counts the fix: "Keep mine" (#258).
     static func taught(_ pin: PlacePin?, at fix: PhoneFix, by teacher: String) -> PlacePin {
-        let least = min(max(minimumRadius, fix.accuracy), maximumRadius)
+        let least = min(max(taughtMinimumRadius, fix.accuracy), maximumRadius)
         guard let pin,
             distance(pin.latitude, pin.longitude, fix.latitude, fix.longitude) <= movedDistance
         else {
@@ -122,11 +126,14 @@ struct PlacePin: Equatable, Sendable {
     }
 
     /// The pin after April moves it on the map (#258): where she put it, as far as she drew it
-    /// within a taught place's bounds. Its fixes and its teacher stay.
+    /// within the bounds of her hand (#310). Its fixes and its teacher stay.
     static func placed(_ pin: PlacePin, as placement: PlacePlacement) -> PlacePin {
         PlacePin(
             latitude: placement.latitude, longitude: placement.longitude,
-            radius: min(max(placement.radius, minimumRadius), maximumRadius), fixes: pin.fixes,
+            radius: min(
+                max(placement.radius, PlacePlacement.reach.lowerBound),
+                PlacePlacement.reach.upperBound),
+            fixes: pin.fixes,
             taughtBy: pin.taughtBy, placedBy: placement.placedBy)
     }
 
@@ -145,8 +152,8 @@ struct PlacePin: Equatable, Sendable {
 }
 
 /// April teaches the birds her places (#248, slice 2): a bird keeping her word "I'm at the
-/// dentist" as `person:april presence.place = place:dentist` pins `place:dentist` where her
-/// phone is right now. The bird judges what she meant; this only reads the link it kept and
+/// dentist" as `person:april presence.place = place:dentist` pins `place:dentist` where she is
+/// right now - by the car's fix while it is on or was recently, her phone's otherwise (#310). The bird judges what she meant; this only reads the link it kept and
 /// the fix the house sent. The pin is the world's alone - a bird is told a place, never a point.
 /// April may move a pin on the Viewer's map, and it stays where she puts it (#258).
 actor PlaceTeachingRule {
@@ -185,9 +192,14 @@ actor PlaceTeachingRule {
         if current.contains(where: { $0.predicate == WorldFacts.personState && $0.value == home }) {
             return
         }
-        guard let gps = current.first(where: { $0.predicate == WorldFacts.locationGPS }),
-            let fix = PhoneFix(gps), now.timeIntervalSince(fix.at) <= Self.freshness,
-            fix.accuracy <= Self.vaguest
+        let phone = current.first { $0.predicate == WorldFacts.locationGPS }
+        let car = try await PlaceFixes.car(of: person, at: now, in: facts)
+        guard
+            let (fix, source) = PlaceFixes.choose(
+                phone: phone.flatMap(PhoneFix.init), car: car?.fix,
+                driving: car?.driving ?? false, at: now),
+            fix.accuracy <= Self.vaguest,
+            let gps = source == .car ? car?.fact : phone
         else { return }
         let pinned = try await facts.currentFacts(subjectID: place, at: now)
             .first { $0.predicate == WorldFacts.placeGeo }

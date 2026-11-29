@@ -90,8 +90,12 @@ struct PlacePinTests {
         #expect(
             pin
                 == PlacePin(
-                    latitude: north, longitude: longitude, radius: 75, fixes: 3,
+                    latitude: north, longitude: longitude, radius: 40, fixes: 3,
                     taughtBy: "mind:mango", placedBy: "wizard:april"))
+        // By hand a place may be as small as a shop's front, and no smaller (#310).
+        let tiny = PlacePlacement(
+            latitude: north, longitude: longitude, radius: 10, placedBy: "wizard:april")
+        #expect(PlacePin.placed(taught, as: tiny).radius == 30)
         let wide = PlacePlacement(
             latitude: north, longitude: longitude, radius: 2_000, placedBy: "wizard:april")
         #expect(PlacePin.placed(taught, as: wide).radius == 500)
@@ -281,7 +285,7 @@ struct PlaceTeachingMongoTests {
         #expect(
             try await h.pin()
                 == PlacePin(
-                    latitude: north, longitude: longitude, radius: 75, fixes: 1,
+                    latitude: north, longitude: longitude, radius: 60, fixes: 1,
                     taughtBy: "mind:beaky", placedBy: "wizard:april"))
 
         // "I'm at the dentist" again, her phone where it was: counted, but the pin stays.
@@ -298,7 +302,7 @@ struct PlaceTeachingMongoTests {
                 producer: FactProducer(kind: "presence", id: "house", version: "1")))
         try await h.taught(h.dentist.rawValue, by: "mind:mango", at: later)
         let kept = try #require(try await h.pin(at: later))
-        #expect(kept.latitude == north && kept.radius == 75 && kept.fixes == 2)
+        #expect(kept.latitude == north && kept.radius == 60 && kept.fixes == 2)
         #expect(kept.taughtBy == "mind:mango" && kept.placedBy == "wizard:april")
     }
 

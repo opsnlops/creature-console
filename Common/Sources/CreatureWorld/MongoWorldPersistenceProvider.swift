@@ -88,7 +88,7 @@ struct MongoWorldPersistenceConnection: Sendable {
             factStore: persistence.facts,
             reducers: [
                 CharacterPresenceReducer(), AssumedPersonPresenceReducer(), SceneMemoryReducer(),
-                GivenFactReducer(), FilingReducer(), HouseReducer(), OrderReducer(),
+                GivenFactReducer(), FilingReducer(), HouseReducer(), CarReducer(), OrderReducer(),
                 GameReducer(zone: memory.zone),
             ],
             clock: clock
