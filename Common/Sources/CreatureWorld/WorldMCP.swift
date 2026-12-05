@@ -189,19 +189,45 @@ struct WorldMCP: Sendable {
     // MARK: - Tools
 
     struct Tool: Sendable {
+        /// What a tool does to the world, as MCP tool annotations (protocol 2025-03-26). They are
+        /// hints, and an absent `readOnlyHint` means `false`: a client that is told nothing
+        /// assumes a tool may write, and ChatGPT asked before every World query until each
+        /// tool said otherwise (#317).
+        struct Annotations: Sendable {
+            var readOnly: Bool
+            var destructive: Bool
+            var idempotent: Bool
+            var openWorld: Bool
+
+            /// A query of the World's own store: changes nothing, asks nothing outside it.
+            static let query = Annotations(
+                readOnly: true, destructive: false, idempotent: true, openWorld: false)
+        }
+
         var name: String
+        var title: String
         var description: String
         var properties: [String: WorldJSONValue]
         var required: [String]
+        var annotations: Annotations = .query
 
         var listing: WorldJSONValue {
             .object([
                 "name": .string(name),
+                "title": .string(title),
                 "description": .string(description),
                 "inputSchema": .object([
                     "type": .string("object"),
                     "properties": .object(properties),
                     "required": .array(required.map(WorldJSONValue.string)),
+                ]),
+                // `title` here too: clients older than 2025-06-18 read it only from here.
+                "annotations": .object([
+                    "title": .string(title),
+                    "readOnlyHint": .bool(annotations.readOnly),
+                    "destructiveHint": .bool(annotations.destructive),
+                    "idempotentHint": .bool(annotations.idempotent),
+                    "openWorldHint": .bool(annotations.openWorld),
                 ]),
             ])
         }
@@ -218,6 +244,7 @@ struct WorldMCP: Sendable {
     static let tools: [Tool] = [
         Tool(
             name: "search_world",
+            title: "Search the world",
             description:
                 "Find anything by a word or two - a name, a thing, a place, an order, a phrase from a memory. Searches every current fact (subjects, predicates, values) and returns entities best first, each with the facts that matched. Start here when you do not know an entity's id.",
             properties: [
@@ -227,6 +254,7 @@ struct WorldMCP: Sendable {
             ], required: ["query"]),
         Tool(
             name: "inspect_world_state",
+            title: "Inspect world state",
             description:
                 "Current facts, newest first: everything, or one subject, or one predicate prefix (e.g. \"visitor.\", \"body.\"). Each fact carries its epistemic basis, validity window, and provenance.",
             properties: [
@@ -238,6 +266,7 @@ struct WorldMCP: Sendable {
             ], required: []),
         Tool(
             name: "query_entity",
+            title: "Look up an entity",
             description:
                 "One entity, whole: its current facts (every audience), the facts elsewhere that point at it, and recent events about it.",
             properties: [
@@ -247,6 +276,7 @@ struct WorldMCP: Sendable {
             ], required: ["entity_id"]),
         Tool(
             name: "explain_fact",
+            title: "Explain a fact",
             description:
                 "Why a fact is what it is: the fact, the events and facts it was derived from (a few levels), and what superseded it. Give a fact_id, or a subject_id and predicate for the current fact.",
             properties: [
@@ -256,6 +286,7 @@ struct WorldMCP: Sendable {
             ], required: []),
         Tool(
             name: "query_timeline",
+            title: "Read the timeline",
             description:
                 "Events from the world's log in order. Newest first by default (the last `limit`); or after a sequence number. Filter by event type prefix or subject.",
             properties: [
@@ -268,6 +299,7 @@ struct WorldMCP: Sendable {
             ], required: []),
         Tool(
             name: "query_character_perspective",
+            title: "See a character's perspective",
             description:
                 "Exactly what a character's mind would be handed right now: the facts about it, its region, and April (plus mentions in `mentioned_in`), the meanings of those kinds, and the recent story.",
             properties: [
@@ -278,11 +310,13 @@ struct WorldMCP: Sendable {
             ], required: ["character_id"]),
         Tool(
             name: "query_scenes",
+            title: "Recent scenes",
             description:
                 "The most recent scenes: trigger, participants, every turn (spoken or quiet, with the reason), performance.",
             properties: ["limit": integer("At most this many (default 5, max 50).")], required: []),
         Tool(
             name: "query_conversation",
+            title: "Read a conversation",
             description: "The newest items of a conversation (default the house's), oldest first.",
             properties: [
                 "conversation_id": string("Default conversation:april-house."),
@@ -290,6 +324,7 @@ struct WorldMCP: Sendable {
             ], required: []),
         Tool(
             name: "query_timers",
+            title: "World timers",
             description: "Durable world timers: scheduled, fired, cancelled.",
             properties: [
                 "status": string("scheduled, fired, or cancelled; omit for all."),
@@ -297,11 +332,13 @@ struct WorldMCP: Sendable {
             ], required: []),
         Tool(
             name: "query_day",
+            title: "One day's record",
             description:
                 "One day's record as the nightly memory sees it: happenings, conversation, scenes, learned facts.",
             properties: ["day": string("YYYY-MM-DD in the house's time zone.")], required: ["day"]),
         Tool(
             name: "query_glossary",
+            title: "Fact glossary",
             description:
                 "What every kind of fact means to the minds, with its audience (minds or world) and who last reworded it.",
             properties: [:], required: []),

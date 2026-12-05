@@ -19,6 +19,14 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
+### 0.0h World MCP tools say they only read — 2026-12-05 (#317)
+
+World `0.76.2`. `tools/list` now gives every tool a `title` and annotations (`readOnlyHint: true`,
+`destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`). Without them MCP
+clients assume a tool may write, and ChatGPT (via the Secure MCP Tunnel) asked before every call.
+`WorldMCP.Tool.annotations` defaults to `.query`; a tool that writes must set its own. After
+deploying: refresh the ChatGPT connector and check the tools show as read.
+
 ### 0.0g One websocket connection, and memory limits — 2026-12-05 (#313, #314)
 
 CLI/agent/MQTT `2.110.7`, body `0.2.7`, World `0.76.1`, house `0.10.5`, gateway `0.2.4`. On the night of 2026-12-04 the server's proxy flapped,

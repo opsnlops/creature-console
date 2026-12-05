@@ -81,6 +81,19 @@ struct WorldMCPTests {
             #expect(names.contains("explain_fact"))
             #expect(names.contains("query_character_perspective"))
 
+            // Every tool says it only reads: an absent readOnlyHint means "may write", and
+            // ChatGPT asked before each call (#317).
+            #expect(listed.count == WorldMCP.tools.count)
+            for tool in listed {
+                let name = tool["name"]?.stringValue ?? "?"
+                let annotations = tool["annotations"]
+                #expect(annotations?["readOnlyHint"] == .bool(true), "\(name)")
+                #expect(annotations?["destructiveHint"] == .bool(false), "\(name)")
+                #expect(annotations?["idempotentHint"] == .bool(true), "\(name)")
+                #expect(annotations?["openWorldHint"] == .bool(false), "\(name)")
+                #expect(tool["title"]?.stringValue?.isEmpty == false, "\(name)")
+            }
+
             // The tool answers with text and structured content, from the same service.
             let (_, inspected) = try await call(
                 #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_world_state","arguments":{"subject_id":"house:aprils-nest"}}}"#
