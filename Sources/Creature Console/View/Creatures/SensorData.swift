@@ -8,8 +8,7 @@ struct SensorData: View {
     var creature: Creature
     var showTitle: Bool = true
 
-    @State private var healthCacheState = CreatureHealthCacheState(
-        motorSensorCache: [:], dynamixelSensorCache: [:], boardSensorCache: [:])
+    @State private var healthCacheState = CreatureHealthCacheState.empty
     @State private var showingHistoricalData = false
     @State private var subscriptionTask: Task<Void, Never>?
 
@@ -41,9 +40,15 @@ struct SensorData: View {
             .max(by: { $0.timestamp < $1.timestamp })
     }
 
+    /// The computer the creature's controller runs on, oldest first.
+    private var hostReports: [HostSensorReport] {
+        (healthCacheState.hostSensorCache[creature.id] ?? [])
+            .sorted(by: { $0.timestamp < $1.timestamp })
+    }
+
     private var hasAnyData: Bool {
         if case .success = healthReport { return true }
-        return latestDynamixelReport != nil
+        return latestDynamixelReport != nil || !hostReports.isEmpty
     }
 
     /// The most recent timestamp across all sensor families we display.
@@ -54,6 +59,9 @@ struct SensorData: View {
         }
         if let dynamixel = latestDynamixelReport {
             candidates.append(dynamixel.timestamp)
+        }
+        if let host = hostReports.last {
+            candidates.append(host.timestamp)
         }
         return candidates.max()
     }
@@ -112,6 +120,9 @@ struct SensorData: View {
                     {
                         DynamixelSensorTable(report: dynamixelReport)
                     }
+
+                    // The computer the controller is plugged into, kept apart from the board
+                    HostSensorSection(reports: hostReports)
                 }
             } else {
                 emptyStateView()

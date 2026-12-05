@@ -345,6 +345,10 @@
                     let messageDTO = try decoder.decode(
                         WebSocketMessageDTO<BoardSensorReport>.self, from: data)
                     await messageProcessor?.processBoardSensorReport(messageDTO.payload)
+                case .hostSensorReport:
+                    let messageDTO = try decoder.decode(
+                        WebSocketMessageDTO<HostSensorReport>.self, from: data)
+                    await messageProcessor?.processHostSensorReport(messageDTO.payload)
                 case .cacheInvalidation:
                     let messageDTO = try decoder.decode(
                         WebSocketMessageDTO<CacheInvalidation>.self, from: data)

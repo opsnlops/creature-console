@@ -17,6 +17,12 @@ struct CreatureHealthCacheState: Sendable {
     let motorSensorCache: [CreatureIdentifier: [MotorSensorReport]]
     let dynamixelSensorCache: [CreatureIdentifier: [DynamixelSensorReport]]
     let boardSensorCache: [CreatureIdentifier: [BoardSensorReport]]
+    /// The computer each creature's controller runs on, kept apart from its board.
+    let hostSensorCache: [CreatureIdentifier: [HostSensorReport]]
+
+    static let empty = CreatureHealthCacheState(
+        motorSensorCache: [:], dynamixelSensorCache: [:], boardSensorCache: [:],
+        hostSensorCache: [:])
 }
 
 actor CreatureHealthCache {
@@ -25,6 +31,7 @@ actor CreatureHealthCache {
     private var motorSensorCache: [CreatureIdentifier: [MotorSensorReport]] = [:]
     private var dynamixelSensorCache: [CreatureIdentifier: [DynamixelSensorReport]] = [:]
     private var boardSensorCache: [CreatureIdentifier: [BoardSensorReport]] = [:]
+    private var hostSensorCache: [CreatureIdentifier: [HostSensorReport]] = [:]
 
     private let maxSensorCount = 1000
 
@@ -38,6 +45,7 @@ actor CreatureHealthCache {
     private var motorReportCount = 0
     private var dynamixelReportCount = 0
     private var boardReportCount = 0
+    private var hostReportCount = 0
 
     // Broadcasting AsyncStream for UI updates
     private var subscribers: [UUID: AsyncStream<CreatureHealthCacheState>.Continuation] = [:]
@@ -50,12 +58,7 @@ actor CreatureHealthCache {
             subscribers[id] = continuation
 
             // Send current state immediately to new subscriber
-            let currentState = CreatureHealthCacheState(
-                motorSensorCache: motorSensorCache,
-                dynamixelSensorCache: dynamixelSensorCache,
-                boardSensorCache: boardSensorCache
-            )
-            continuation.yield(currentState)
+            continuation.yield(getCurrentState())
 
             continuation.onTermination = { @Sendable _ in
                 Task { [id] in
@@ -73,7 +76,8 @@ actor CreatureHealthCache {
         CreatureHealthCacheState(
             motorSensorCache: motorSensorCache,
             dynamixelSensorCache: dynamixelSensorCache,
-            boardSensorCache: boardSensorCache
+            boardSensorCache: boardSensorCache,
+            hostSensorCache: hostSensorCache
         )
     }
 
@@ -125,11 +129,7 @@ actor CreatureHealthCache {
     }
 
     private func publishState() {
-        let currentState = CreatureHealthCacheState(
-            motorSensorCache: motorSensorCache,
-            dynamixelSensorCache: dynamixelSensorCache,
-            boardSensorCache: boardSensorCache
-        )
+        let currentState = getCurrentState()
         // Broadcast to all active subscribers
         for continuation in subscribers.values {
             continuation.yield(currentState)
@@ -155,6 +155,29 @@ actor CreatureHealthCache {
         }
 
         boardSensorCache[creatureId] = updatedCache
+        publishState()
+    }
+
+    /// Add a report from the computer a creature's controller runs on. These arrive about
+    /// every two seconds, so `maxSensorCount` keeps a little over half an hour of history.
+    func addHostSensorData(
+        _ sensorData: HostSensorReport, forCreature creatureId: CreatureIdentifier
+    ) {
+        hostReportCount += 1
+        if hostReportCount % logSampleInterval == 1 {
+            logger.debug(
+                "Host sensor report #\(self.hostReportCount) (creature \(creatureId), logging 1 in \(self.logSampleInterval))"
+            )
+        }
+        var updatedCache = hostSensorCache[creatureId, default: []]
+        updatedCache.append(sensorData)
+
+        // Trim to keep only the most recent sensor data points
+        if updatedCache.count > maxSensorCount {
+            updatedCache.removeFirst()
+        }
+
+        hostSensorCache[creatureId] = updatedCache
         publishState()
     }
 

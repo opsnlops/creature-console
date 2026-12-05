@@ -215,6 +215,9 @@ final class CLIMessageProcessor: MessageProcessor {
         print(buildLogLine(for: logItem))
     }
 
+    /// Not printed yet: decoded so it doesn't land as an unknown message (issue #312).
+    func processHostSensorReport(_ hostSensorReport: HostSensorReport) async {}
+
     func processMotorSensorReport(_ motorSensorReport: MotorSensorReport) async {
         guard shouldPrint(.motorSensors) else { return }
         if outputFormat == .json {

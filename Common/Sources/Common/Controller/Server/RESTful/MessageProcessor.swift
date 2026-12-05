@@ -8,6 +8,7 @@ import Foundation
 /// should still return quickly and let that work run in its own task.
 public protocol MessageProcessor: Sendable {
     func processBoardSensorReport(_ boardSensorReport: BoardSensorReport) async
+    func processHostSensorReport(_ hostSensorReport: HostSensorReport) async
     func processCacheInvalidation(_ cacheInvalidation: CacheInvalidation) async
     func processEmergencyStop(_ emergencyStop: EmergencyStop) async
     func processLog(_ logItem: ServerLogItem) async

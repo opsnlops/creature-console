@@ -10,6 +10,7 @@ public enum ServerMessageType: String {
     case motorSensorReport = "motor-sensor-report"
     case dynamixelSensorReport = "dynamixel-sensor-report"
     case boardSensorReport = "board-sensor-report"
+    case hostSensorReport = "host-sensor-report"
     case cacheInvalidation = "cache-invalidation"
     case playlistStatus = "playlist-status"
     case emergencyStop = "emergency-stop"

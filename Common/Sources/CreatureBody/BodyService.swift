@@ -187,6 +187,9 @@ struct BodyProcessor: MessageProcessor {
         await state.take(creatureID: report.creatureId, facts: BodyFacts.facts(from: report))
     }
 
+    /// The host computer's readings aren't body facts (yet); see issue #312.
+    func processHostSensorReport(_ report: HostSensorReport) async {}
+
     func processCacheInvalidation(_ cacheInvalidation: CacheInvalidation) async {}
     func processEmergencyStop(_ emergencyStop: EmergencyStop) async {}
     func processLog(_ logItem: ServerLogItem) async {}

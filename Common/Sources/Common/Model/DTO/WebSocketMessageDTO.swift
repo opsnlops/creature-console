@@ -23,6 +23,8 @@ public struct WebSocketMessageDTO<T: Codable>: Codable {
         switch ServerMessageType(rawValue: command) {
         case .boardSensorReport:
             payload = try container.decode(BoardSensorReport.self, forKey: .payload) as! T
+        case .hostSensorReport:
+            payload = try container.decode(HostSensorReport.self, forKey: .payload) as! T
         case .cacheInvalidation:
             payload = try container.decode(CacheInvalidation.self, forKey: .payload) as! T
         case .emergencyStop:

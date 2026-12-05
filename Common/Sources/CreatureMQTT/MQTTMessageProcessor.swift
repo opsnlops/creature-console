@@ -228,6 +228,9 @@ final class MQTTMessageProcessor: MessageProcessor {
         publishNumber(logItem.thread_id, components: base + ["thread_id"])
     }
 
+    /// Not published yet: decoded so it doesn't land as an unknown message (issue #312).
+    func processHostSensorReport(_ hostSensorReport: HostSensorReport) async {}
+
     func processMotorSensorReport(_ motorSensorReport: MotorSensorReport) async {
         guard shouldPublish(.motorSensors) else { return }
         let resolved = resolveCreature(id: motorSensorReport.creatureId)

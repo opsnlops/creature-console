@@ -1,3 +1,12 @@
+creature-cli (2.110.6+world0.76.0+house0.10.4+gateway0.2.3+body0.2.6) unstable; urgency=medium
+
+  * creature-cli, creature-mqtt, creature-body: they understand the
+    host-sensor-report message creature-controller 4.9.0 sends about the
+    computer it runs on, and pass it by for now. Each logged it as an unknown
+    message, every two seconds for every creature (#312).
+
+ -- April White <april@creature.engineering>  Fri, 04 Dec 2026 21:30:20 -0800
+
 creature-cli (2.110.5+world0.76.0+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
 
   * creature-world: the car's GPS says where April is while the car is on or
