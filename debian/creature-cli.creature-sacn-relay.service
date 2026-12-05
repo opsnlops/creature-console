@@ -12,6 +12,13 @@ EnvironmentFile=-/etc/default/creature-relay
 ExecStart=/usr/bin/creature-cli network sacn-listen --interface ${RELAY_INTERFACE} $RELAY_SACN_EXTRA_ARGS
 Restart=always
 RestartSec=5
+# Memory (#313): one runaway must never take the host down with it. Above MemoryHigh the
+# kernel reclaims and slows it; at MemoryMax it is OOM-killed inside its own cgroup and
+# Restart= brings it back. No swap: a leak should die, not thrash the disk. To change a
+# limit on one machine: systemctl edit <unit>.
+MemoryHigh=256M
+MemoryMax=512M
+MemorySwapMax=0
 
 # The relay is stateless and unprivileged: it joins multicast groups and serves TCP viewers
 # on 1963. Nothing it does needs a real user or any filesystem access.

@@ -1,3 +1,22 @@
+creature-cli (2.110.7+world0.76.0+house0.10.4+gateway0.2.3+body0.2.7) unstable; urgency=medium
+
+  * creature-cli, creature-mqtt, creature-agent, creature-body: the Linux
+    websocket client keeps one connection. When the server flapped, every
+    failure was heard twice and scheduled two reconnects, and a late close
+    from an old connection dropped the live one without closing it, so the
+    connections multiplied: about 230 at once on 2026-12-04, each feeding the
+    same unbounded queue, until creature-mqtt ran the host out of memory. Now
+    each connection's end is heard once, from its own close; there is one
+    pending reconnect; an upgrade that never answers is closed after 30 s;
+    and a run of proxy 502s backs off to 30 s instead of retrying every 2 s
+    (#314).
+  * Every packaged service has a memory limit: MemoryHigh, where the kernel
+    starts slowing it, MemoryMax, where it is OOM-killed inside its own cgroup
+    and restarted, and no swap. creature-mqtt grew to 58.8 GB on 2026-12-05
+    and took the whole host down with it (#313, #314).
+
+ -- April White <april@creature.engineering>  Sat, 05 Dec 2026 09:30:00 -0800
+
 creature-cli (2.110.6+world0.76.0+house0.10.4+gateway0.2.3+body0.2.6) unstable; urgency=medium
 
   * creature-cli, creature-mqtt, creature-body: they understand the

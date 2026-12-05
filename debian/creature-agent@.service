@@ -23,6 +23,13 @@ ExecStart=/usr/bin/creature-agent run \
     --port ${CREATURE_SERVER_PORT}
 Restart=on-failure
 RestartSec=5
+# Memory (#313): one runaway must never take the host down with it. Above MemoryHigh the
+# kernel reclaims and slows it; at MemoryMax it is OOM-killed inside its own cgroup and
+# Restart= brings it back. No swap: a leak should die, not thrash the disk. To change a
+# limit on one machine: systemctl edit <unit>.
+MemoryHigh=1536M
+MemoryMax=2G
+MemorySwapMax=0
 # Each mind keeps its own place in Creature World's history (STATE_DIRECTORY is exported).
 StateDirectory=creature-agent/%i
 
