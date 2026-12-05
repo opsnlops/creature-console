@@ -28,6 +28,39 @@ as root until [#292](https://github.com/opsnlops/creature-console/issues/292); i
 | Never root; `DynamicUser=` when possible | creature-agent and creature-agent@ ran as root | `DynamicUser=yes`. Tested on trixie systemd: a pre-existing root-owned `/var/lib/creature-agent/<i>` is migrated to `/var/lib/private`, re-owned, and stays reachable at the old path. Honeycomb shows all four live minds use exactly that path. |
 | bash completion | already shipped | Nothing to change. swift-argument-parser generates bash/zsh/fish completion from the parser at build time, so even a daemon's completion cannot go stale. |
 
+## Memory limits
+
+Issue: [#313](https://github.com/opsnlops/creature-console/issues/313)
+
+On 2026-12-05 creature-mqtt grew to 58.8 GB on the 64 GB server
+([#314](https://github.com/opsnlops/creature-console/issues/314)). No unit had a limit, so the
+host stopped answering, even on the console, and needed a power cycle. Every unit now has:
+
+- `MemoryHigh`: above it the kernel reclaims the service's memory and slows it down.
+- `MemoryMax`: at it the service is OOM-killed inside its own cgroup, and `Restart=` brings it
+  back. The rest of the host, MongoDB and creature-server included, is untouched.
+- `MemorySwapMax=0`: a leak dies instead of thrashing the disk.
+
+| Unit | MemoryHigh | MemoryMax |
+|---|---|---|
+| creature-world | 3G | 4G |
+| creature-agent, creature-agent@ (each mind) | 1536M | 2G |
+| creature-communicator-gateway | 1G | 2G |
+| creature-mqtt, creature-house, creature-body | 512M | 1G |
+| creature-audio-relay, creature-sacn-relay | 256M | 512M |
+
+These were set with generous headroom, before any per-service measurement existed. To see what
+a service really uses, check `systemctl show -p MemoryPeak -p MemoryCurrent <unit>` after a
+normal day. To change a limit on one machine, without waiting for a package, run
+`systemctl edit <unit>` and put new `Memory*=` lines under `[Service]`. A kill shows up as
+`Result: oom-kill` in `systemctl status`.
+
+**A unit change needs a version bump.** Each binary package is versioned by its own executable's
+`--version` (`override_dh_gencontrol`), not by the changelog. A package whose program didn't
+change keeps its version, so a host already running it never upgrades and never sees the new
+unit. That happened with 2.110.7: world, house and the gateway shipped these limits without
+bumping, and only got them in world 0.76.1, house 0.10.5 and gateway 0.2.4.
+
 ## Swift notes for the policy
 
 **Man pages: use swift-argument-parser's generator, not help2man.** help2man runs on

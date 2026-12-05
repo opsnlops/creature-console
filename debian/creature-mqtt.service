@@ -19,6 +19,13 @@ ExecStart=/usr/bin/creature-mqtt bridge \
     --mqtt-port ${MQTT_PORT}
 Restart=on-failure
 RestartSec=5
+# Memory (#313): one runaway must never take the host down with it. Above MemoryHigh the
+# kernel reclaims and slows it; at MemoryMax it is OOM-killed inside its own cgroup and
+# Restart= brings it back. No swap: a leak should die, not thrash the disk. To change a
+# limit on one machine: systemctl edit <unit>.
+MemoryHigh=512M
+MemoryMax=1G
+MemorySwapMax=0
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes

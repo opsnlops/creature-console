@@ -2,7 +2,7 @@ import WorldCore
 
 struct CreatureWorldBuildInfo: Codable, Equatable, Sendable {
     static let current = CreatureWorldBuildInfo(
-        version: "0.76.0",
+        version: "0.76.1",
         schemaVersion: WorldSchema.currentVersion
     )
 
