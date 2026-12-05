@@ -21,7 +21,7 @@ current in the same commit as the code it describes.**
 
 ### 0.0g One websocket connection, and memory limits — 2026-12-05 (#313, #314)
 
-CLI/agent/MQTT `2.110.7`, body `0.2.7`. On the night of 2026-12-04 the server's proxy flapped,
+CLI/agent/MQTT `2.110.7`, body `0.2.7`, World `0.76.1`, house `0.10.5`, gateway `0.2.4`. On the night of 2026-12-04 the server's proxy flapped,
 and the Linux websocket client (shared by creature-mqtt, the agents, body and the CLI) multiplied
 its connections to about 230. creature-mqtt grew to 58.8 GB and took the host down. The client
 now keeps one connection: each end is heard once, from the channel's own close, and there is one

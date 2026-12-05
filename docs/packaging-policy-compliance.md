@@ -55,6 +55,12 @@ normal day. To change a limit on one machine, without waiting for a package, run
 `systemctl edit <unit>` and put new `Memory*=` lines under `[Service]`. A kill shows up as
 `Result: oom-kill` in `systemctl status`.
 
+**A unit change needs a version bump.** Each binary package is versioned by its own executable's
+`--version` (`override_dh_gencontrol`), not by the changelog. A package whose program didn't
+change keeps its version, so a host already running it never upgrades and never sees the new
+unit. That happened with 2.110.7: world, house and the gateway shipped these limits without
+bumping, and only got them in world 0.76.1, house 0.10.5 and gateway 0.2.4.
+
 ## Swift notes for the policy
 
 **Man pages: use swift-argument-parser's generator, not help2man.** help2man runs on

@@ -1,3 +1,13 @@
+creature-cli (2.110.7+world0.76.1+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
+
+  * creature-world, creature-house, creature-communicator-gateway: new
+    versions so the memory limits in their units reach the hosts. Each binary
+    package is versioned by its own executable, and these three were not
+    bumped with 2.110.7, so their packages kept the installed version and
+    were never upgraded (#313).
+
+ -- April White <april@creature.engineering>  Sat, 05 Dec 2026 12:00:00 -0800
+
 creature-cli (2.110.7+world0.76.0+house0.10.4+gateway0.2.3+body0.2.7) unstable; urgency=medium
 
   * creature-cli, creature-mqtt, creature-agent, creature-body: the Linux
