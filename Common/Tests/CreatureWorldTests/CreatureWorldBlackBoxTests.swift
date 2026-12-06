@@ -468,7 +468,7 @@ struct CreatureWorldBlackBoxTests {
         #expect(
             PlacePin(placed.value)
                 == PlacePin(
-                    latitude: 40.002, longitude: -100, radius: 75, fixes: 1,
+                    latitude: 40.002, longitude: -100, radius: 60, fixes: 1,
                     taughtBy: "mind:beaky", placedBy: "wizard:black-box"))
 
         // Kill the process. Everything accepted before the kill must still be there afterwards.

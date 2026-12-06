@@ -270,10 +270,14 @@ struct TeamTrackerTests {
         #expect(first.payload["possession"] == .string("Kansas City Chiefs"))
         #expect(first.payload["down_distance"] == .string("1st & 10 at KC 25"))
         #expect(first.occurredAt == kickedOff.addingTimeInterval(30))
-        // Their downs go by: not news. ESPN says nothing between plays: not news either.
-        #expect(try await live(60, ball: "12", down: "2nd & 4 at KC 31").isEmpty)
+        // Their downs go by: each a play (#287). ESPN saying nothing between plays is not.
+        #expect(
+            try await live(60, ball: "12", down: "2nd & 4 at KC 31").only?.type
+                == HouseEvents.gamePlay)
         #expect(try await live(70, ball: nil).isEmpty)
-        #expect(try await live(80, ball: "12", down: "3rd & 4 at KC 31").isEmpty)
+        #expect(
+            try await live(80, ball: "12", down: "3rd & 4 at KC 31").only?.type
+                == HouseEvents.gamePlay)
         // A punt: the Seahawks have it.
         let punt = try #require(try await live(120, ball: "26", down: "1st & 10 at SEA 30").only)
         #expect(punt.type == HouseEvents.gamePossession)
@@ -321,6 +325,193 @@ struct TeamTrackerTests {
 
     /// Team Tracker's sensor as Home Assistant sends it: updated at `offset`, and changed - its
     /// state, not its attributes - at `changed`, which is the same moment unless said otherwise.
+    @Test("Under way, a play, a first down, a flag and a review's ruling: one piece of news a play")
+    func plays() async throws {
+        let announcer = HouseAnnouncer(translator: translator)
+        func live(_ offset: TimeInterval, play: String, down: String, ball: String = "12")
+            async throws -> [WorldEventEnvelope]
+        {
+            try await announcer.events(
+                from: nil,
+                to: sensor(
+                    "IN", at: offset, changed: 0,
+                    [
+                        "team_score": .string("0"), "opponent_score": .string("0"),
+                        "clock": .string("9:41 - 1st"), "last_play": .string(play),
+                        "possession": .string(ball), "down_distance_text": .string(down),
+                        "opponent_abbr": .string("KC"),
+                    ]))
+        }
+        _ = try await announcer.events(
+            from: nil,
+            to: sensor(
+                "IN", at: 0, ["team_score": .string("0"), "opponent_score": .string("0")]))
+        #expect(
+            try await live(30, play: "Kickoff", down: "1st & 10 at KC 25").only?.type
+                == HouseEvents.gamePossession)
+        // A down going by is a play; the down back to a first, for the same side, a first down.
+        let run = try #require(
+            try await live(60, play: "Run for 6 yards", down: "2nd & 4 at KC 31").only)
+        #expect(run.type == HouseEvents.gamePlay)
+        #expect(run.payload["last_play"] == .string("Run for 6 yards"))
+        let first = try #require(
+            try await live(90, play: "Pass for 10 yards", down: "1st & 10 at KC 41").only)
+        #expect(first.type == HouseEvents.gameFirstDown)
+        #expect(first.payload["possession"] == .string("Kansas City Chiefs"))
+        #expect(first.payload["down_distance"] == .string("1st & 10 at KC 41"))
+        #expect(first.source.sourceEventID == "context:ctx-IN-90.0")
+        // The same look again, the clock moving, is not.
+        #expect(try await live(95, play: "Pass for 10 yards", down: "1st & 10 at KC 41").isEmpty)
+        // The write-up and the down can arrive in separate looks: still one first down, told
+        // when the down moves - a write-up that moves nothing, like a timeout's, is no play.
+        #expect(
+            try await live(120, play: "Incomplete", down: "2nd & 10 at KC 41").only?.type
+                == HouseEvents.gamePlay)
+        #expect(try await live(150, play: "Pass for 12 yards", down: "2nd & 10 at KC 41").isEmpty)
+        #expect(
+            try await live(155, play: "Pass for 12 yards", down: "1st & 10 at KC 53").only?.type
+                == HouseEvents.gameFirstDown)
+
+        // A flag, as ESPN wrote one up on 11-02, with its automatic first down: the flag is
+        // the news. ESPN's short name matches neither side here, so it is told as written.
+        let roughing =
+            " (Shotgun) S.Darnold pass incomplete short left.\nPENALTY on CHI-J.Lynch, Roughing the Passer, 15 yards, enforced at SEA 24 - No Play."
+        let flag = try #require(
+            try await live(180, play: roughing, down: "1st & 10 at KC 53").only)
+        #expect(flag.type == HouseEvents.gamePenalty)
+        #expect(flag.payload["penalty_on"] == .string("CHI"))
+        #expect(flag.payload["foul"] == .string("Roughing the Passer"))
+        #expect(flag.payload["yards"] == .number(15))
+        // Its automatic first down, arriving a look later, is still the flag's.
+        // A correction: the scoreboard takes the new down, and no scene opens for it again.
+        let auto = try #require(
+            try await live(185, play: roughing, down: "1st & 10 at SEA 39").only)
+        #expect(auto.payload["corrected"] == .bool(true))
+        #expect(try await live(186, play: roughing, down: "1st & 10 at SEA 39").isEmpty)
+        // On a side ESPN names by its short name: told by the side's name.
+        let offside = try #require(
+            try await live(
+                210,
+                play:
+                    "PENALTY on SEA-B.Mafe, Defensive Offside, 5 yards, enforced at SEA 39 - No Play.",
+                down: "1st & 5 at SEA 34"
+            ).only)
+        #expect(offside.payload["penalty_on"] == .string("Seattle Seahawks"))
+        // A declined flag leaves just the play; offsetting ones, moving no down, nothing.
+        #expect(
+            try await live(
+                240,
+                play: "Run for 3 yards. PENALTY on KC-T.Smith, Offensive Holding, declined.",
+                down: "2nd & 2 at SEA 31"
+            ).only?.type == HouseEvents.gamePlay)
+        #expect(
+            try await live(
+                270,
+                play:
+                    "PENALTY on KC-T.Smith, Face Mask, 15 yards. PENALTY on SEA-B.Mafe, Unnecessary Roughness, 15 yards. Penalties offset - No Play.",
+                down: "2nd & 2 at SEA 31"
+            ).isEmpty)
+
+        // A review's ruling, which ESPN writes up once it is decided: a coach's challenge,
+        // then the booth's.
+        let challenge = try #require(
+            try await live(
+                300,
+                play:
+                    "SEATTLE challenged the pass completion ruling, and the play was REVERSED. (Shotgun) P.Mahomes pass incomplete short right.",
+                down: "3rd & 2 at SEA 31"
+            ).only)
+        #expect(challenge.type == HouseEvents.gameReviewed)
+        #expect(challenge.payload["challenged_by"] == .string("SEATTLE"))
+        #expect(challenge.payload["outcome"] == .string("reversed"))
+        let booth = try #require(
+            try await live(
+                330,
+                play:
+                    "I.Pacheco up the middle to SEA 29 for 2 yards. The Replay Official reviewed the runner was down by contact ruling, and the play was Upheld. The ruling on the field stands.",
+                down: "1st & 10 at SEA 29"
+            ).only)
+        #expect(booth.type == HouseEvents.gameReviewed)
+        #expect(booth.payload["challenged_by"] == nil)
+        #expect(booth.payload["outcome"] == .string("upheld"))
+    }
+
+    @Test("A second update of the same play is no new play; a corrected down is a correction")
+    func samePlayTwice() async throws {
+        let announcer = HouseAnnouncer(translator: translator)
+        func live(_ offset: TimeInterval, play: String, down: String) async throws
+            -> [WorldEventEnvelope]
+        {
+            try await announcer.events(
+                from: nil,
+                to: sensor(
+                    "IN", at: offset, changed: 0,
+                    [
+                        "team_score": .string("17"), "opponent_score": .string("3"),
+                        "clock": .string("11:32 - 4th"), "last_play": .string(play),
+                        "possession": .string("26"), "down_distance_text": .string(down),
+                    ]))
+        }
+        _ = try await live(0, play: "earlier", down: "1st & 10 at ARI 42")
+        // 11-08: ESPN's first word on the pass, with a garbled down, then the same pass again.
+        #expect(
+            try await live(
+                30, play: " D.Lock pass incomplete short middle to A.Barner (Ma.Wilson).",
+                down: "4th & 19 at SEA 38"
+            ).only?.type == HouseEvents.gamePlay)
+        // The same pass with the right down: a correction, for the record and no scene.
+        let fix = try #require(
+            try await live(
+                50, play: "D.Lock pass incomplete short middle to A.Barner (Ma.Wilson).",
+                down: "2nd & 10 at SEA 38"
+            ).only)
+        #expect(fix.type == HouseEvents.gamePlay)
+        #expect(fix.payload["corrected"] == .bool(true))
+        #expect(fix.payload["down_distance"] == .string("2nd & 10 at SEA 38"))
+        // And the very same look again: nothing.
+        #expect(
+            try await live(
+                55, play: "D.Lock pass incomplete short middle to A.Barner (Ma.Wilson).",
+                down: "2nd & 10 at SEA 38"
+            ).isEmpty)
+    }
+
+    @Test("A score says how many points, and never reuses the play before it as its own")
+    func fieldGoalBeforeItsWriteUp() async throws {
+        let announcer = HouseAnnouncer(translator: translator)
+        func live(_ offset: TimeInterval, _ ours: Int, play: String, down: String?)
+            async throws -> [WorldEventEnvelope]
+        {
+            var attributes: [String: WorldJSONValue] = [
+                "team_score": .string("\(ours)"), "opponent_score": .string("3"),
+                "clock": .string("4:37 - 3rd"), "last_play": .string(play),
+                "possession": .string("26"),
+            ]
+            attributes["down_distance_text"] = down.map { .string($0) }
+            return try await announcer.events(
+                from: nil, to: sensor("IN", at: offset, changed: 0, attributes))
+        }
+        // 11-08: the run that set up the kick, then the score moving before ESPN wrote the
+        // field goal up - the run's write-up still there.
+        let run = " (Shotgun) Z.Charbonnet right guard to ARZ 26 for 8 yards (Ma.Wilson; B.Baker)."
+        _ = try await live(0, 14, play: "earlier", down: "3rd & 15 at ARI 34")
+        #expect(
+            try await live(30, 14, play: run, down: "4th & 7 at ARI 26").only?.type
+                == HouseEvents.gamePlay)
+        let kick = try #require(try await live(60, 17, play: run, down: "4th & 7 at ARI 26").only)
+        #expect(kick.type == HouseEvents.gameScored)
+        #expect(kick.payload["points"] == .number(3))
+        #expect(kick.payload["scored_by"] == .string("Seattle Seahawks"))
+        #expect(kick.payload["last_play"] == nil)
+        // What the World needs for its scoreboard: whose half "ARI 26" is.
+        #expect(kick.payload["team_abbr"] == .string("SEA"))
+        // A touchdown with its own write-up keeps it.
+        let touchdown = try #require(
+            try await live(600, 23, play: "J.Price 5 yard run, TOUCHDOWN.", down: nil).only)
+        #expect(touchdown.payload["points"] == .number(6))
+        #expect(touchdown.payload["last_play"] == .string("J.Price 5 yard run, TOUCHDOWN."))
+    }
+
     private func sensor(
         _ state: String, at offset: TimeInterval, changed: TimeInterval? = nil,
         _ attributes: [String: WorldJSONValue] = [:]

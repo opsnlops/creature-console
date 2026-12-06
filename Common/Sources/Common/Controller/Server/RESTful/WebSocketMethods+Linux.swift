@@ -17,11 +17,20 @@
             return l
         }()
 
+        // One connection at a time (#314). `channel` is the only live connection; a close from
+        // any other channel is history and changes nothing. `isConnecting` holds from the TCP
+        // connect until the upgrade succeeds or the channel closes, and `reconnectTask` is the
+        // one pending reconnect, so a flapping server can never fan out into many connections.
         private var channel: Channel?
         private var isConnected: Bool = false
         private var isConnecting: Bool = false
         private var shouldStayConnected: Bool = false
         private var reconnectAttempt: Int = 0
+        private var reconnectTask: Task<Void, Never>?
+
+        /// How long a connected socket may wait for the upgrade before it is closed and retried:
+        /// a proxy that never answers must not hold the client in "connecting" forever.
+        static let upgradeTimeout: Duration = .seconds(30)
 
         // Ordered ingestion pipeline: text frames are yielded into this stream synchronously
         // from the NIO event loop (which delivers frames in order) and drained by a single
@@ -40,10 +49,11 @@
         }
 
         func connect() {
-            guard !isConnecting else { return }
-            isConnecting = true
             shouldStayConnected = true
             startMessagePipeline()
+            // Already connected, connecting, or about to retry: never a second connection.
+            guard channel == nil, !isConnecting, reconnectTask == nil else { return }
+            isConnecting = true
             Task { [weak self] in
                 guard let self else { return }
                 await self.startConnection()
@@ -53,6 +63,8 @@
         func disconnect() {
             shouldStayConnected = false
             reconnectAttempt = 0
+            reconnectTask?.cancel()
+            reconnectTask = nil
             stopMessagePipeline()
             Task { [weak self] in
                 guard let self else { return }
@@ -154,25 +166,51 @@
                 }
             }()
 
+            let chan: Channel
             do {
-                let chan = try await connectFuture.get()
-                channel = chan
-                reconnectAttempt = 0
-                isConnecting = false
-                Self.logger.debug("TCP connection established to \(host):\(port), awaiting upgrade")
+                chan = try await connectFuture.get()
             } catch {
                 Self.logger.warning("Websocket connect failed: \(error.localizedDescription)")
                 await handleConnectionFailure()
+                return
+            }
+            guard shouldStayConnected else {
+                // disconnect() ran while the TCP connect was in flight.
+                isConnecting = false
+                try? await chan.close()
+                return
+            }
+            channel = chan
+            Self.logger.debug("TCP connection established to \(host):\(port), awaiting upgrade")
+            // The channel's close is the one signal that a connection is over, however it ends:
+            // an error, the server's close frame, a failed upgrade (a proxy's 502), or us.
+            chan.closeFuture.whenComplete { [weak self] _ in
+                Task { await self?.channelClosed(chan) }
+            }
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.upgradeTimeout)
+                await self?.upgradeDeadline(chan)
             }
         }
 
-        fileprivate func handleClose() async {
+        /// A connection ended. Only the live one's end matters: an older channel closing late
+        /// must not drop the reference to the current one, nor start another connection.
+        private func channelClosed(_ closed: Channel) async {
+            guard let channel, channel === closed else { return }
+            self.channel = nil
             isConnected = false
             isConnecting = false
-            channel = nil
+            Self.logger.info("WebSocket connection closed")
             await WebSocketStateManager.shared.setState(.disconnected)
             guard shouldStayConnected else { return }
-            await scheduleReconnect()
+            scheduleReconnect()
+        }
+
+        private func upgradeDeadline(_ chan: Channel) async {
+            guard let channel, channel === chan, !isConnected else { return }
+            Self.logger.warning(
+                "WebSocket upgrade did not complete in \(Self.upgradeTimeout); closing to retry")
+            try? await chan.close()
         }
 
         private func handleConnectionFailure() async {
@@ -180,7 +218,7 @@
             isConnecting = false
             await WebSocketStateManager.shared.setState(.disconnected)
             guard shouldStayConnected else { return }
-            await scheduleReconnect()
+            scheduleReconnect()
         }
 
         @preconcurrency
@@ -208,8 +246,9 @@
                 guard let liveOwner = owner else {
                     return channel.eventLoop.makeSucceededFuture(())
                 }
+                let upgraded = channel
                 return channel.pipeline.addHandler(
-                    WebSocketFrameHandler(owner: liveOwner, ingest: ingest)
+                    WebSocketFrameHandler(ingest: ingest)
                 ).flatMap { [weak liveOwner] in
                     channel.eventLoop.submit { [weak liveOwner] in
                         guard let owner = liveOwner else { return }
@@ -217,7 +256,7 @@
                         let remote = channel.remoteAddress?.description ?? "<unknown>"
                         Self.logger.debug(
                             "WebSocket pipeline ready; local \(local) ⇄ remote \(remote)")
-                        Task { await owner.handleUpgradeSucceeded() }
+                        Task { await owner.handleUpgradeSucceeded(upgraded) }
                     }
                 }
             }
@@ -260,25 +299,12 @@
             }
         }
 
-        fileprivate func handleFrame(_ frame: WebSocketFrame) {
-            // Text frames are yielded straight into the ingestion stream by the frame
-            // handler on the event loop; only control frames land here.
-            switch frame.opcode {
-            case .ping:
-                writeFrame(.init(fin: true, opcode: .pong, data: frame.data))
-            case .connectionClose:
-                Task { [weak self] in
-                    guard let self else { return }
-                    try? await self.channel?.close()
-                    await self.handleClose()
-                }
-            default:
-                break
-            }
-        }
-
-        fileprivate func handleUpgradeSucceeded() async {
+        fileprivate func handleUpgradeSucceeded(_ upgraded: Channel) async {
+            guard let channel, channel === upgraded else { return }
             isConnected = true
+            isConnecting = false
+            // Only a real connection resets the backoff: a proxy answering 502 to every upgrade
+            // is retried ever more slowly, up to 30 s, not every 2 s forever.
             reconnectAttempt = 0
             await WebSocketStateManager.shared.setState(.connected)
             Self.logger.debug("WebSocket upgrade completed")
@@ -300,7 +326,8 @@
                 return .success("Message sent successfully")
             } catch {
                 Self.logger.warning("Failed to send message: \(error.localizedDescription)")
-                await handleClose()
+                // Its close future reconnects.
+                try? await channel.close()
                 return .failure(
                     .websocketError("Failed to send message: \(error.localizedDescription)"))
             }
@@ -345,6 +372,10 @@
                     let messageDTO = try decoder.decode(
                         WebSocketMessageDTO<BoardSensorReport>.self, from: data)
                     await messageProcessor?.processBoardSensorReport(messageDTO.payload)
+                case .hostSensorReport:
+                    let messageDTO = try decoder.decode(
+                        WebSocketMessageDTO<HostSensorReport>.self, from: data)
+                    await messageProcessor?.processHostSensorReport(messageDTO.payload)
                 case .cacheInvalidation:
                     let messageDTO = try decoder.decode(
                         WebSocketMessageDTO<CacheInvalidation>.self, from: data)
@@ -396,23 +427,32 @@
             }
         }
 
-        private func writeFrame(_ frame: WebSocketFrame) {
-            channel?.writeAndFlush(frame, promise: nil)
-        }
-
         private func closeChannel() async {
-            try? await channel?.close()
+            let closing = channel
             channel = nil
+            isConnected = false
+            isConnecting = false
+            try? await closing?.close()
         }
 
-        private func scheduleReconnect() async {
-            guard !isConnecting else { return }
+        /// Retry after a backoff of 2, 4, 8, 16, then 30 s. There is at most one pending retry,
+        /// however many ways a connection was seen to end.
+        private func scheduleReconnect() {
+            guard reconnectTask == nil else { return }
             reconnectAttempt += 1
             let delay = min(pow(2.0, Double(reconnectAttempt)), 30)
-            Self.logger.debug("Scheduling websocket reconnect in \(String(format: "%.1f", delay))s")
-            try? await Task.sleep(for: .seconds(Int(delay)))
+            Self.logger.info("Reconnecting the websocket in \(Int(delay))s")
+            reconnectTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                await self?.reconnectNow()
+            }
+        }
+
+        private func reconnectNow() {
+            // A cancelled retry belongs to a disconnect(); a newer one may already be pending.
+            guard !Task.isCancelled else { return }
+            reconnectTask = nil
             guard shouldStayConnected else { return }
-            isConnecting = false
             connect()
         }
     }
@@ -528,11 +568,9 @@
         typealias OutboundIn = Never
         typealias OutboundOut = WebSocketFrame
 
-        private weak var owner: WebSocketClient?
         private let ingest: AsyncStream<Data>.Continuation?
 
-        init(owner: WebSocketClient, ingest: AsyncStream<Data>.Continuation?) {
-            self.owner = owner
+        init(ingest: AsyncStream<Data>.Continuation?) {
             self.ingest = ingest
         }
 
@@ -550,30 +588,23 @@
                 if let bytes = unmasked.readBytes(length: unmasked.readableBytes) {
                     ingest?.yield(Data(bytes))
                 }
+            // Control frames are answered here, on this channel's own event loop: an actor hop
+            // could answer on, or close, a newer connection.
+            case .ping:
+                let pong = WebSocketFrame(fin: true, opcode: .pong, data: frame.data)
+                context.writeAndFlush(self.wrapOutboundOut(pong), promise: nil)
+            case .connectionClose:
+                context.close(promise: nil)
             default:
-                Task { [weak owner] in
-                    guard let owner else { return }
-                    await owner.handleFrame(frame)
-                }
+                break
             }
         }
 
-        func channelInactive(context: ChannelHandlerContext) {
-            Task { [weak owner] in
-                guard let owner else { return }
-                WebSocketClient.logger
-                    .info("WebSocket channel inactive; closing and scheduling reconnect")
-                await owner.handleClose()
-            }
-        }
-
+        // An error only closes the channel. The client hears every end of a connection once,
+        // from its close future (#314); this and channelInactive both used to reconnect, so each
+        // failure scheduled two connections.
         func errorCaught(context: ChannelHandlerContext, error: Error) {
-            Task { [weak owner] in
-                guard let owner else { return }
-                WebSocketClient.logger
-                    .warning("Websocket channel error: \(error.localizedDescription)")
-                await owner.handleClose()
-            }
+            WebSocketClient.logger.warning("Websocket channel error: \(error.localizedDescription)")
             context.close(promise: nil)
         }
     }

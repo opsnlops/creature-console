@@ -207,14 +207,15 @@ public struct FactKindUpdate: Codable, Equatable, Sendable {
 public struct PlacePlacement: Codable, Equatable, Sendable {
     public var latitude: Double
     public var longitude: Double
-    /// How far the place reaches, in meters; the world holds it to a taught place's bounds.
+    /// How far the place reaches, in meters; the world holds it to `reach`.
     public var radius: Double
     /// The Wizard who moved it: `wizard:april`.
     public var placedBy: String
 
-    /// How far a place reaches, in meters: at least a building and its parking lot, and never
-    /// so far that a teaching from the road makes a place of a town.
-    public static let reach: ClosedRange<Double> = 75...500
+    /// How far a place April places by hand reaches, in meters: as little as a shop's front,
+    /// since the car's GPS tells two doors apart (#310), and never so far that a teaching from
+    /// the road makes a place of a town. A place learned from a fix keeps a larger floor.
+    public static let reach: ClosedRange<Double> = 30...500
 
     public init(latitude: Double, longitude: Double, radius: Double, placedBy: String) {
         self.latitude = latitude

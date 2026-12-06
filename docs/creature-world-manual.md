@@ -294,7 +294,30 @@ happened. The packaged `world.json` asks the lead about each change of possessio
 (`game.possession`, 60 s apart); the lead may let a punt go by. And it asks about the final
 whistle (`game.final`, `0.69.0`, #276). The stage note says who won and by how much: "The game
 between Seattle Seahawks, the team April follows, and Chicago Bears is over: Seattle Seahawks
-lost, 17 to 34."
+lost, 17 to 34." It also asks about each review's ruling (`game.reviewed`) and each enforced
+flag (`game.penalty`), 60 s apart, and every first down (`game.first_down`, no cooldown) (`0.71.0`,
+#287), and every other play (`game.play`, no cooldown, `0.73.0`): a house question never
+interrupts an open scene, so it paces itself. `games_quiet` silences them too.
+
+**A broadcast delay** (`0.72.0`, #288). A bird keeps `house · house.games_delay`, the seconds
+April's TV runs behind the game feed (at most 120), until the day ends. While it holds, every
+`game.*` event arriving at `POST /v1/events` is held on a world timer
+(`timer:game-held:<event id>`, purpose `game.held`) and answered `held` with HTTP 200. When the
+timer fires it releases the house's own event, with ESPN's `occurred_at` and `held_seconds` added,
+so `game.playing` and the scenes both wait for the TV. The old-news check allows
+`held_seconds` extra. An event the World already has is never held.
+
+**The game so far** (`0.74.0`). For a game's stage note the scene opener reads the team's
+events since kickoff (`events(about:since:)`, at most 400), and `GameStory.context` adds the
+down the play started from, the two plays before it, and the drive so far, back to the change
+of hands that started it.
+
+**The scoreboard** (`0.75.0`). `Scoreboard` reads a game event's `down_distance` with
+`team_abbr` / `opponent_abbr` (from house 0.10.0) into `down`, `to_go` (a number or `goal`),
+`ball_on`, `yards_to_end_zone` and `line_to_gain`. `game.playing` keeps them with
+`team_timeouts` / `opponent_timeouts`, and the stage note says them in a "Next: …" sentence.
+An event with `corrected: true` (house 0.10.1) updates the facts and is never an occasion
+(`0.75.1`); `GameStory` collapses repeated records of one play.
 
 A cooldown starts only when its scene opens (`0.66.1`, #271). `SceneOpeningPolicy.occasion`
 only looks; the opener calls `opened` once the scene is open. An occasion held back costs
@@ -366,6 +389,13 @@ arrival, so Why? on the old fact shows what ended it. Observed and assumed prese
 where I am." Under the hood a reducer sees one event and never the store, so it asks for a
 retraction by subject and predicate prefix (`WorldReduction.retractions`) and the world
 resolves it against the current facts when it applies the reduction.
+
+**News told late ends nothing newer** (`0.75.6`, #300). The house says every state again when it
+starts, as of when it changed, so "she left" can arrive after she has said where she is. A
+retraction ends only facts that had begun when its event happened. A fact superseded by one that
+begins earlier ends when it began, never before: such a fact could not be read back, and one of
+them failed every page it was on with a 400. Those stored before `0.75.6` are read as ending when
+they began; nothing is rewritten.
 
 **The envelope, by the numbers** (`0.35.0`): "what time is it" cost 8.7k input tokens, 4.5k
 of them the facts of the moment, three times over. A mind is now handed at most 30 facts,
@@ -795,7 +825,7 @@ run on the authoritative event loop, and tells the minds about them. The first r
 | `environment.measurement_changed` `light_trend` (the world's daylight rule, `0.47.0`) | `place:outside` `environment.light_trend` = `brightening` / `steady` / `dimming`, the newest light reading against the oldest of the last half hour, for 45 minutes - so it lapses overnight | inferred, 1 |
 | `daylight.dusk` / `daylight.dawn` (the daylight rule, `0.47.0`) | none - a happening: the light fell through 100 lux after noon / rose through it before, once a day each, `lux` in the payload. Dusk is in the packaged `consider_on` (hourly cooldown), so the lead may remark on nightfall; dawn opens nothing unless a `consider_on` line names it | inferred, 1 |
 | `house.scenes_offered`, `house.scene_requested`, `house.scene_activated` | `house:<x>` `house.scenes`, `house.scene_requested` (two minutes), `house.scene` | observed, 1 |
-| `game.scheduled` / `game.started` / `game.scored` / `game.score_corrected` / `game.final` (from `creature-house` 0.6.0's Team Tracker mapping, `0.65.0`, #269) | `team:<x>` `game.next` / `game.playing` / `game.last`: the game (opponent, home or away, `kickoff` and `when` in words in the World's time zone). `game.playing` has the score and the clock as of the last score or correction. A final has both scores, `result`, and `ended_at` / `ended` when the house saw the whistle. A game under way ends `game.next`; a final ends both others. **On no bird's page**, named or not: April asked that the sports stay out of the envelope, so a bird finds them with `search_world` / `query_entity`. Never a happening. The packaged `consider_on` asks the lead about each `game.scored` and `game.score_corrected` (three-minute cooldown, in the lead's room) | observed, 1 |
+| `game.scheduled` / `game.started` / `game.scored` / `game.score_corrected` / `game.possession` / `game.reviewed` / `game.penalty` / `game.first_down` / `game.final` (from `creature-house` 0.6.0's Team Tracker mapping, `0.65.0`, #269) | `team:<x>` `game.next` / `game.playing` / `game.last`: the game (opponent, home or away, `kickoff` and `when` in words in the World's time zone). `game.playing` has the score and the clock as of the last score or correction. A final has both scores, `result`, and `ended_at` / `ended` when the house saw the whistle. A game under way ends `game.next`; a final ends both others. **On no bird's page**, named or not: April asked that the sports stay out of the envelope, so a bird finds them with `search_world` / `query_entity`. Never a happening. The packaged `consider_on` asks the lead about each `game.scored` and `game.score_corrected` (three-minute cooldown, in the lead's room) | observed, 1 |
 
 `facts` in `world.json` is for things April simply states until a source can observe them —
 who a person is, mostly — and is deliberately thin: a `person.description` is phrased to the
@@ -939,6 +969,11 @@ Event ingestion is idempotent in two ways:
 
 - Reusing an `event_id` returns the event already accepted.
 - Reusing a source ID and source event ID returns the event already accepted.
+
+The second check asks for the source event ID as `{"$eq": id, "$type": "string"}` (`0.75.5`, #299).
+Its index, `source_event_unique`, is partial on string IDs, and MongoDB uses a partial index only
+when the query states the index's condition. Without the `$type` the check scanned all of
+`world_events` for every event: about 180 ms by November 2026, and growing with the log.
 
 `world_sequence` is allocated atomically and is unique and increasing. It is not promised to be
 gap-free: a sequence may be allocated before an insert loses a deduplication race or fails.
@@ -1154,12 +1189,35 @@ hour and a place is pinned only when it is taught soon after she arrives.
 "longitude", "radius_m", "placed_by"}` puts a taught place where she dropped it on the
 Viewer's map: a `facts.given` of `place.geo` from `placed_by` (kind `person`, reported), caused
 by the pin it replaces. It is built by the same `PlacePin` the rule uses, with the radius held
-to 75–500 m (`PlacePlacement.reach`), the fixes and the teacher kept, and `placed_by` added.
+to 75–500 m (`PlacePlacement.reach`; 30–500 m since `0.76.0`), the fixes and the teacher kept, and `placed_by` added.
 Only a Wizard (`wizard:`) may place, only a point on the Earth with a radius in meters (400
 otherwise), and only a place the world has pinned (404 otherwise: adding one by hand is not
 built). It answers with the cast's acceptance. Then "Keep mine": a teaching within 1 km of a
 placed pin counts the fix and the bird but leaves the point and the radius where she put them,
 and one farther off pins it afresh, no longer placed.
+
+**The car's GPS over the phone's** (`0.76.0`, #310, docs/car-fixes-plan.md). Hopper's GPS is good
+to a few meters; the phone's is often 30–60 m off, too far to tell two shops apart.
+- **Whose fix.** A `person.located` whose `source.kind` is `car` becomes `location.car_gps` on
+  April, with no end: parked, it is still where the car is. The phone's stays `location.gps`.
+  `car.trip_started` and `car.parked` keep `car.driving` (true or false) on the car's id
+  (`CarReducer`). The two share the car's source as their `origin`, which is how the World knows
+  which car goes with the fix. All three are world-only.
+- **Which fix says where she is** (`PlaceFixes.choose`), at the fix's own time:
+  - the car's, while its last fix is at most 2 hours old: driving, or parked for a meal or the
+    gym;
+  - unless the car is parked and a newer phone fix is farther from it than both fixes' doubt
+    plus 150 m (she walked off, or someone else drove her);
+  - otherwise the phone's, while it is at most 15 minutes old. The car has been off a while, so
+    after a flight the phone places her, and teaches places, again.
+- **Driving past is not arriving.** While the car drives, its fix can end the place she is at
+  but never start one. Arriving comes from the park fix: a car fix up to 2 minutes before
+  `car.parked`, whichever of the two arrives first. `PlaceInferenceRule` hears `car.parked` too.
+- **Late fixes.** A fix that arrives more than 15 minutes after it was taken is recorded with
+  its true time but places no one. The exception is the car's park, when the car has sent no fix
+  since and is not driving (signal lost in a garage): it is still true, and places her.
+- **Teaching** pins at the same chosen fix. A pin learned from a fix keeps its 75 m floor
+  (`PlacePin.taughtMinimumRadius`); one April places by hand may reach as little as 30 m.
 
 **The day's record is the minds' view** (`0.62.1`, #244). `GET /v1/days/{day}` and
 `query_day` leave out every world-only kind: the glossary's world-audience kinds (`contact.*`
@@ -1246,13 +1304,15 @@ barn (the new workshop).
     - a kind that already has a meaning
     - a rewrite onto a name that holds a fact it doesn't fold in (keeping it would end that
       fact)
-    - a merge naming a bird
+    - a merge that would merge a bird away (a duplicate may be merged *into* a character, as
+      `thing:hopper` into `character:hopper`, `0.75.7`, #306)
     - an id already merged
   - `applied`: applied before, from this filing
 
   A rewrite carries `valid_to`, the earliest end of what it replaces. A merge lists `moves`
   (the facts a mind or the librarian kept on the merged ids) and `stays` (those whose name the
-  kept id already holds). Ready items start `checked`, except merges not marked *sure*. The
+  kept id already holds). Ready items start `checked`, except merges not marked *sure* and merges into a
+  character, which April always ticks herself. The
   response includes the named facts as they are now.
 - `POST /v1/filings/{event_id}/apply` with `{"rewrites": [0], "retires": [], "same": [],
   "kinds": [2]}` runs the review again and applies only checked items that are `ready` now.
@@ -1467,7 +1527,7 @@ sudo apt install ./creature-world_0.6.2_amd64.deb
 
 The package installs:
 
-- `/bin/creature-world`;
+- `/usr/bin/creature-world`;
 - `/etc/creature/world.json`;
 - `/etc/default/creature-world`;
 - `/usr/lib/systemd/system/creature-world.service`;

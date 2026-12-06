@@ -130,8 +130,9 @@ struct HouseTranslator: Sendable {
 
     // MARK: - A team's game (#269)
 
-    /// What a Team Tracker sensor's change is: a game at a stage the World has not heard, a
-    /// score or the ball changing hands while it is under way, or nothing. Odds, the clock, the
+    /// What a Team Tracker sensor's change is: a game at a stage the World has not heard; while
+    /// it is under way a score, the ball changing hands, a review's ruling, a flag or a first
+    /// down (#287); or nothing. Odds, the clock, the
     /// downs and records moving under the same state are not news, and nor is a sensor gone and
     /// back - `old` is what the World was last told.
     private func gameEvent(mapping: EntityMapping, old: EntityState?, new: EntityState) throws
@@ -143,6 +144,7 @@ struct HouseTranslator: Sendable {
         let type: WorldEventType
         let key: String
         var scored: TeamTrackerGame.Scored?
+        var corrected = false
         // When it happened: a new stage is a new state, so `last_changed`. A score changes only
         // the attributes, which move `last_updated` alone; by `last_changed` every score of the
         // Bears game happened at kickoff (#271).
@@ -159,18 +161,56 @@ struct HouseTranslator: Sendable {
             // nothing between plays is not a change; the side known again after it is, if it
             // is the other one. A score is the bigger news when both move in one look.
             let ballMoved = game.possession != nil && game.possession != before.possession
+            // A play the World has not heard (#287): ESPN's write-up of it differs from the
+            // last one told, ignoring spacing - ESPN tells one play in two updates that differ
+            // only by a leading space or a line break, and both opened a scene on 11-08. The down and the write-up can arrive in separate looks, so both
+            // are compared with what the World last heard, not with the look before.
+            let newPlay =
+                game.lastPlay != nil
+                && game.lastPlay.map(GameStory.key) != before.lastPlay.map(GameStory.key)
+            // One play is one piece of news, the biggest: a score, the ball changing hands, a
+            // review's ruling, a flag, a first down, then any other play - a flag's automatic
+            // first down is the flag.
+            let kind: String
             if scoreMoved {
                 scored = game.scored(since: before)
                 type = scored == nil ? HouseEvents.gameScoreCorrected : HouseEvents.gameScored
+                kind = "score"
             } else if ballMoved {
                 type = HouseEvents.gamePossession
+                kind = "possession"
+            } else if newPlay, game.review != nil {
+                type = HouseEvents.gameReviewed
+                kind = "review"
+            } else if newPlay, game.penalty != nil {
+                type = HouseEvents.gamePenalty
+                kind = "penalty"
+            } else if newPlay, game.possession != nil, game.isFirstDown,
+                game.downDistance != before.downDistance
+            {
+                type = HouseEvents.gameFirstDown
+                kind = "first-down"
+            } else if newPlay, game.downDistance != nil, game.downDistance != before.downDistance {
+                // Any other snap (#287): April wanted the birds to say more. The down moving
+                // is what makes it a play - a timeout's write-up moves nothing.
+                type = HouseEvents.gamePlay
+                kind = "play"
+            } else if game.lastPlay != nil, game.downDistance != nil,
+                game.downDistance != before.downDistance
+            {
+                // The same play told again with another down: ESPN correcting itself. On 11-08
+                // an incomplete pass came first with "4th & 19", then with "2nd & 10". The
+                // World's scoreboard takes the correction; no scene opens for it twice.
+                type = HouseEvents.gamePlay
+                kind = "correction"
+                corrected = true
             } else {
                 return nil
             }
             happened = new.updatedAt
             key =
                 new.contextID.map { "context:\($0)" }
-                ?? "game:\(WorldJSON.timestamp(game.kickoff)):\(scoreMoved ? "score" : "possession"):\(WorldJSON.timestamp(happened))"
+                ?? "game:\(WorldJSON.timestamp(game.kickoff)):\(kind):\(WorldJSON.timestamp(happened))"
         } else {
             let stage: String
             (type, stage) =
@@ -192,12 +232,47 @@ struct HouseTranslator: Sendable {
         payload["home_away"] = game.homeAway.map { .string($0) }
         payload["result"] = game.result.map { .string($0) }
         payload["clock"] = game.clock.map { .string($0) }
-        payload["last_play"] = game.lastPlay.map { .string($0) }
+        // A write-up the World already heard is the last play's, not this one's: ESPN moves
+        // the score before it writes the play up, and the field goal on 11-08 reached the
+        // birds as the run before it again, so Beaky passed - "already celebrated this play".
+        let stalePlay =
+            sameGame && before?.stage == .playing && game.lastPlay != nil
+            && game.lastPlay.map(GameStory.key) == before?.lastPlay.map(GameStory.key)
+        payload["last_play"] = stalePlay ? nil : game.lastPlay.map { .string($0) }
         payload["possession"] = game.possession.map { .string($0) }
         payload["down_distance"] = game.downDistance.map { .string($0) }
+        if corrected { payload["corrected"] = .bool(true) }
+        // What the World needs to keep the scoreboard (#287): whose half of the field the
+        // down's "at ARI 34" is, and the timeouts left.
+        payload["team_abbr"] = game.teamAbbreviation.map { .string($0) }
+        payload["opponent_abbr"] = game.opponentAbbreviation.map { .string($0) }
+        for (key, value) in [
+            ("team_timeouts", game.teamTimeouts), ("opponent_timeouts", game.opponentTimeouts),
+        ] {
+            payload[key] = value.flatMap { Int($0) }.map { .number(Double($0)) }
+        }
+        if type == HouseEvents.gamePenalty, let penalty = game.penalty {
+            payload["penalty_on"] = .string(penalty.on)
+            payload["foul"] = .string(penalty.foul)
+            payload["yards"] = penalty.yards.map { .number(Double($0)) }
+        }
+        if type == HouseEvents.gameReviewed, let review = game.review {
+            payload["challenged_by"] = review.challengedBy.map { .string($0) }
+            payload["outcome"] = review.outcome.map { .string($0) }
+        }
+        // Who scored, and how many: three is a field goal, whatever the write-up says yet.
+        func points(_ now: String?, _ then: String?) -> WorldJSONValue? {
+            guard let now = now.flatMap({ Int($0) }) else { return nil }
+            let gained = now - (then.flatMap { Int($0) } ?? 0)
+            return gained > 0 ? .number(Double(gained)) : nil
+        }
         switch scored {
-        case .team?: payload["scored_by"] = game.team.map { .string($0) }
-        case .opponent?: payload["scored_by"] = game.opponent.map { .string($0) }
+        case .team?:
+            payload["scored_by"] = game.team.map { .string($0) }
+            payload["points"] = points(game.teamScore, before?.teamScore)
+        case .opponent?:
+            payload["scored_by"] = game.opponent.map { .string($0) }
+            payload["points"] = points(game.opponentScore, before?.opponentScore)
         case .both?, nil: break
         }
         // A score is a number, but for a shootout's "2(4)".

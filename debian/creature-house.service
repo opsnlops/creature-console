@@ -10,11 +10,18 @@ User=creature-house
 DynamicUser=yes
 # HA_TOKEN lives here and nowhere else.
 EnvironmentFile=-/etc/default/creature-house
-ExecStart=/bin/creature-house --config /etc/creature/house.json
+ExecStart=/usr/bin/creature-house --config /etc/creature/house.json
 # The outbox: events the world could not take yet.
 StateDirectory=creature-house
 Restart=on-failure
 RestartSec=5
+# Memory (#313): one runaway must never take the host down with it. Above MemoryHigh the
+# kernel reclaims and slows it; at MemoryMax it is OOM-killed inside its own cgroup and
+# Restart= brings it back. No swap: a leak should die, not thrash the disk. To change a
+# limit on one machine: systemctl edit <unit>.
+MemoryHigh=512M
+MemoryMax=1G
+MemorySwapMax=0
 TimeoutStopSec=15
 NoNewPrivileges=yes
 PrivateDevices=yes

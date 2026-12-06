@@ -37,6 +37,11 @@ public enum WorldFacts {
     /// (#272). April: "Beaky, ignore the game for the next hour." The game is still recorded -
     /// `game.playing` keeps the score and the ball - and no scene opens for it.
     public static let gamesQuiet = "house.games_quiet"
+    /// `house · house.games_delay` "15", valid until the day ends: how many seconds April's TV
+    /// runs behind the game feed (#288). April: "I can just tell Beaky what the latency is of
+    /// YouTube TV and she sets it. Have it take effect for just one game." While it holds, every
+    /// game event waits that long before the World takes it in; a bird ends it with `none`.
+    public static let gamesDelay = "house.games_delay"
     /// `order:*` `order.status`: placed, shipped, out_for_delivery, or delivered (the Bridge).
     public static let orderStatus = "order.status"
     /// `order:*` `order.expected`: the day the mail says it arrives, "September 25, 2026";
@@ -52,6 +57,13 @@ public enum WorldFacts {
     /// Where a person's phone says they are: `{latitude, longitude, accuracy_m}`, from the
     /// house (#248). The world's alone, always: a bird is told a place, never a point.
     public static let locationGPS = "location.gps"
+    /// Where a person's car says they are: `{latitude, longitude, accuracy_m}`, from the car's
+    /// own GPS while she drives and once when it parks (#310). It stands until the car's next
+    /// fix: parked, it is still where the car is. The world's alone, always.
+    public static let locationCarGPS = "location.car_gps"
+    /// On a car's id, whether it is driving: true from `car.trip_started`, false from
+    /// `car.parked` (#310). The world's alone: it decides whose fix says where April is.
+    public static let carDriving = "car.driving"
     /// Where a person is while out: a link to the place - `person:april presence.place =
     /// place:dentist` - kept by a bird from April's word, for a couple of hours (#248). The
     /// house's arrival or departure ends it, as every reported `presence.*`.
@@ -197,8 +209,8 @@ public enum WorldFacts {
     /// `{team, opponent, home_away, kickoff, when}`.
     public static let gameNext = "game.next"
     /// A game the team is playing right now, as `game.next`, with the score, who has the ball
-    /// and where (`possession`, `down_distance`), and the game's clock, as of the last score or
-    /// change of possession.
+    /// and where (`possession`, `down_distance`), and the game's clock, as of the last score,
+    /// change of possession, first down, flag or review.
     public static let gamePlaying = "game.playing"
     /// The team's last game, final: as `game.next`, with `team_score`, `opponent_score` and
     /// `result`, and `ended_at` / `ended` when the house saw the final whistle itself.
@@ -234,6 +246,8 @@ public enum WorldFacts {
             "April asked the birds to let the cameras be until this ends, and why; the house opens no scene for a camera sighting while it holds, and the sightings are still recorded",
         gamesQuiet:
             "April asked the birds to let the game be until this ends, and why; the house opens no scene for a score or a change of possession while it holds, and the game is still recorded - the score and who has the ball are still known",
+        gamesDelay:
+            "how many seconds April's TV runs behind the game feed today; the house holds every play that long, so the birds hear of it as she sees it, and the score you know is the score on her screen",
         visitorExpected:
             "someone April is expecting, and when; a person turning up then is almost certainly them",
         "departure.due":
@@ -249,6 +263,9 @@ public enum WorldFacts {
             "a package the carrier says it delivered to the house, in the last few hours",
         locationGPS:
             "where a person's phone says they are: latitude, longitude, and how sure, in meters; the world's alone",
+        locationCarGPS:
+            "where a person's car says they are: latitude, longitude, and how sure, in meters; the world's alone",
+        carDriving: "whether the car is driving right now; the world's alone",
         placeGeo:
             "where a place April taught is: a point and how far it reaches, from her phone each time she said she was there; the world's alone",
         entitySameAs:
@@ -290,7 +307,7 @@ public enum WorldFacts {
         gameNext:
             "the team's next game: who they play, home or away, and when; it is published on game day, about twelve hours before kickoff, so no next game here says nothing about later ones",
         gamePlaying:
-            "a game the team is playing right now: who against, home or away, when it kicked off, the score, and who has the ball and where, as of the last score or change of possession, with the game's clock then",
+            "a game the team is playing right now: who against, home or away, when it kicked off, the score, and who has the ball and where, as of the last score, change of possession, first down, flag or replay review, with the game's clock then",
         gameLast:
             "the team's most recent finished game: who they played, both scores, whether they won, lost or tied, when it kicked off, and when it ended if the house saw the final whistle (a game runs about three hours)",
     ]
@@ -371,8 +388,37 @@ public enum HouseEvents {
     /// both" - kept in `game.playing`, and a `consider_on` line so the lead may remark on it,
     /// or let a punt go by.
     public static let gamePossession = WorldEventType(rawValue: "game.possession")!
+    /// A play under way came out of a replay review (#287): the game as `game.possession`
+    /// carries it, with `challenged_by` (the challenger as ESPN writes it, "SEATTLE"; absent
+    /// for the booth) and `outcome` (`reversed`, `upheld`, `stands`). ESPN writes a review up
+    /// only once it is decided, so this is the ruling, never the flag. April asked whether the
+    /// birds could know when a challenge flag is thrown.
+    public static let gameReviewed = WorldEventType(rawValue: "game.reviewed")!
+    /// The officials enforced a foul on a play under way (#287): the game, with `penalty_on`
+    /// (the side's name, or ESPN's short name when it does not match), `foul` ("Defensive Pass
+    /// Interference") and `yards`. Declined and offsetting flags are not told.
+    public static let gamePenalty = WorldEventType(rawValue: "game.penalty")!
+    /// The side with the ball picked up a first down (#287): the game, with `possession` and
+    /// the new `down_distance`. April: "Let's also add a scene opener on every first down. I
+    /// might have you tone it down, but let's see if that annoys me."
+    public static let gameFirstDown = WorldEventType(rawValue: "game.first_down")!
+    /// Any other snap in a game under way (#287): the game, with the new `down_distance` and
+    /// the `last_play`. April, wishing the birds said more: "Let's try every play and see how
+    /// annoying it is." A house question never interrupts a scene, so plays during one go by.
+    public static let gamePlay = WorldEventType(rawValue: "game.play")!
     /// Everything a game tells the World - what the game's quiet hour silences.
     public static let games: Set<WorldEventType> = [
         gameScheduled, gameStarted, gameFinal, gameScored, gameScoreCorrected, gamePossession,
+        gameReviewed, gamePenalty, gameFirstDown, gamePlay,
     ]
+}
+
+/// The events a car posts (#303, `docs/hopper.md`): its own state, on its character's id.
+/// April's position comes as `person.located` from the same source, `kind` `car` (#310).
+public enum CarEvents {
+    public static let sourceKind = "car"
+    /// The car started driving, after switching on or after a stop.
+    public static let tripStarted = WorldEventType(rawValue: "car.trip_started")!
+    /// In park and stopped.
+    public static let parked = WorldEventType(rawValue: "car.parked")!
 }

@@ -112,6 +112,130 @@ remembered that blank, so the scorers' own kickoff read as a change of hands. Th
 side now outlives a blank. The trigger also reads "The ball just went to …", which says it is
 a change.
 
+## First downs, flags and reviews (house 0.8.0, World 0.71.0, #287)
+
+Watching Seahawks–Cardinals on 2026-11-08, April asked whether the birds could know when a
+challenge flag is thrown, then about fouls, then: "I'm really enjoying watching the game with
+the birds and I want them to chat more", and "Let's also add a scene opener on every first
+down. I might have you tone it down, but let's see if that annoys me."
+
+What ESPN gives, through Team Tracker's `last_play`:
+
+- **Fouls** are written up with the play, seconds after it:
+  `PENALTY on CHI-J.Lynch, Roughing the Passer, 15 yards, enforced at SEA 24 - No Play.`
+  Declined flags say `declined`; offsetting ones say so.
+- **Reviews** are written up only once decided: `SEATTLE challenged the pass completion
+  ruling, and the play was REVERSED.`, or `The Replay Official reviewed …, and the play was
+  Upheld. The ruling on the field stands.` The flag itself never appears.
+- **First downs** are in `down_distance_text`, which the house already reads.
+
+The pieces:
+
+1. **The house** reports, under way and after a score and the ball changing hands:
+   - `game.reviewed`: `challenged_by` (as ESPN writes it; absent for the booth) and `outcome`
+     (`reversed`, `upheld`, `stands`)
+   - `game.penalty`: `penalty_on` (the side's name when ESPN's short name matches `team_abbr`
+     / `opponent_abbr`, otherwise as written: the Cardinals are `ARI` in the sensor and `ARZ` in
+     the plays), `foul`, `yards`. Declined and offsetting flags are not news.
+   - `game.first_down`: the down back to `1st` for the side that already had the ball, at a new
+     spot.
+
+   One play is one event, the biggest of: score, possession, review, flag, first down. A
+   flag's automatic first down is the flag. Each needs a write-up the World has not heard, and
+   both the write-up and the down are compared with what the World last heard, so a play whose
+   write-up and down arrive in separate looks is still one first down. Reading ESPN's fixed
+   wording is parsing; which fouls are worth a word is the lead's to judge.
+2. **`GameReducer`** treats all three like `game.possession`: `game.playing` keeps the score,
+   the ball, the down and the clock as of the last play told.
+3. **Stage notes:** "Kansas City Chiefs just picked up a first down in the game between …",
+   "A flag in the game between …: Defensive Pass Interference on Seattle Seahawks, 16 yards.
+   The score: …", "A replay review just finished in the game between … - SEATTLE challenged,
+   and the call was reversed. The score: …". Each ends with the clock, the down and the play.
+4. **The packaged `world.json`:** `game.reviewed` and `game.penalty` 60 s apart,
+   `game.first_down` with no cooldown, for now. To tone it down, raise a cooldown or take a
+   line out. `house.games_quiet` silences all three.
+
+**Every play** (house 0.9.0, World 0.73.0). Live, every one of these opened a scene and the
+birds talked through all of them, but at one every 3–4 minutes April was "wishing they said
+more", then "Let's try every play and see how annoying it is." Any other snap that moves the
+down is now `game.play`, with the new `down_distance` and the `last_play`, and the packaged
+`world.json` asks the lead about each with no cooldown. It paces itself: a house question
+never interrupts an open scene, so plays during a scene go by and the next one after it gets a
+remark. A write-up that moves no down, such as an official timeout, is not a play. The next
+lever, if it is still thin, is longer game scenes than the house's three turns.
+
+The same build asks for feelings. April: "Can you ask them to be really emotional, too? It's
+fun when they get super happy on good plays." Every game stage note ends: "You are watching
+with April as fans of Seattle Seahawks: feel it out loud, each in your own way - overjoyed at a
+good play for Seattle Seahawks, crushed or indignant at a bad one."
+
+**A field goal missed, and a down misread** (house 0.9.1, World 0.73.1). Late in the third,
+ESPN moved the score to 17–3 before writing up the field goal, so the stage note carried the
+8-yard run before it again; Beaky passed, "already celebrated this play". And "(4:37 - 3rd;
+4th & 7 at ARI 26)" after a 3rd-and-15 run read to Caroll and Mango as a fourth down converted.
+Now a write-up the World already heard is left out of the next event, a score carries
+`points` ("just scored 3 points against …"), and the down reads "next: 4th & 7 at ARI 26".
+
+**The game so far** (World 0.74.0). April: "Would we get a better show performance if we
+modeled the game in the server's memory?" Not faster (the time is the minds and the TV
+delay), but better told. The World already has every play of the game in its record, so for a
+game's stage note the scene opener reads the team's events since kickoff and `GameStory` adds
+what a person on the couch knows: "This play started from 3rd & 15 at ARI 34. The plays
+before it: …. Seattle Seahawks' drive: 6 plays so far, since getting the ball at SEA 16 (11:25 -
+3rd)." Read from the record, it survives a restart, and nothing new is stored.
+
+**The scoreboard** (house 0.10.0, World 0.75.0). April: "What I'm picturing is having the
+server keep track of the score, what the down counter is, where the bar is, etc." The house
+now sends both sides' short names and timeouts with every game event. `Scoreboard` reads ESPN's
+down ("3rd & 15 at ARI 34") into the down, yards to go, where the ball is, yards to the end zone
+and the line to gain ("ARI 19"). `game.playing` keeps all of it plus the timeouts, and the stage
+note says: "Next: Seattle Seahawks have it, 4th and 7 at the ARI 26, 26 yards from the end zone,
+the line to gain at the ARI 19. Timeouts left: Seattle Seahawks 2, Arizona Cardinals 3." A spot
+on neither side by name, such as ESPN's ARZ, falls back to ESPN's own words.
+
+**One play, told twice** (house 0.10.1, World 0.75.1). ESPN often tells one play in two or
+three updates whose write-ups differ only by a leading space or a line break, and the first can
+carry a garbled down: an incomplete pass came with "4th & 19 at SEA 38", then again with "2nd &
+10". Beaky: "Oh, April, not on fourth down!" The house now compares write-ups ignoring spacing
+(`GameStory.key`), so a repeat is no new play; the same play with another down is a correction
+(`corrected: true`), which keeps `game.playing` right and opens no scene. `GameStory` collapses
+repeated records into one play, takes "started from" from the last different play, and never
+lists the play being told among the plays before it.
+
+Known gap: a half's kickoff received by the side that had the ball at the half reads as a
+first down, not a change of hands. The birds see the play, which says kickoff.
+
+## Waiting for the TV (World 0.72.0, agent 2.109.0, #288)
+
+The same afternoon: "They're responding 15s or so ahead of what I see on TV. I guess YouTube TV
+has a delay vs ESPN's feed." Then: "I can just tell Beaky what the latency is of YouTube TV and
+she sets it. Have it take effect for just one game."
+
+1. **The bird keeps it.** The learning contract has a line for it:
+   `[learned: the house | house.games_delay | 15 | today]`, the number of seconds the TV runs
+   behind. It expires at the end of the day, which is one game; `none` ends it sooner. The
+   librarian never files it.
+2. **The World holds at its door.** While a delay is in force, a game event arriving from the
+   house is not taken in. It is put on a world timer (`timer:game-held:<event id>`,
+   purpose `game.held`) due that many seconds later, and the house is told `held` (HTTP 200,
+   which the house reads as delivered). A world timer outlives a restart, so a held score
+   isn't lost.
+3. **The hold fires as the event it held.** `WorldTimerScheduler.firedEvent` hands back the
+   house's own envelope, with its source, its id and ESPN's `occurred_at`, plus
+   `held_seconds`. Then it goes in like any event: `game.playing` moves, and the scene opener
+   hears it. Because the facts move only on release, a bird asked "what's the score?" during
+   the delay knows only what April has seen.
+4. **Still news.** The opener's old-news check allows `held_seconds` on top of
+   `news_seconds`.
+5. **Not held:** anything that isn't a game event, and an event the World already has (the
+   house sending it again after release), which is the duplicate it always was.
+6. **Viewer:** a pending hold is in the timers panel until it fires. A released event carries
+   `held_seconds`, and its `received_at` minus its `occurred_at` is the lag.
+
+Limits: at most 120 s, so "15 minutes" misheard can't hold the game for a quarter of an hour.
+Changing the delay mid-game affects only events that arrive afterwards. Ones already held
+keep their release time, so for a moment the order could differ from ESPN's.
+
 ## Not in this slice
 
 - ~~**The birds bringing up a final unprompted.**~~ Built in World 0.69.0 (#276). After the

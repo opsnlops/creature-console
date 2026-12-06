@@ -9,9 +9,16 @@ Type=exec
 User=creature-communicator-gateway
 DynamicUser=yes
 EnvironmentFile=-/etc/default/creature-communicator-gateway
-ExecStart=/bin/creature-communicator-gateway --config /etc/creature/communicator-gateway.json
+ExecStart=/usr/bin/creature-communicator-gateway --config /etc/creature/communicator-gateway.json
 Restart=on-failure
 RestartSec=5
+# Memory (#313): one runaway must never take the host down with it. Above MemoryHigh the
+# kernel reclaims and slows it; at MemoryMax it is OOM-killed inside its own cgroup and
+# Restart= brings it back. No swap: a leak should die, not thrash the disk. To change a
+# limit on one machine: systemctl edit <unit>.
+MemoryHigh=1G
+MemoryMax=2G
+MemorySwapMax=0
 # Graceful shutdown cuts open Communicator streams itself; never let a regression hold a
 # deploy for systemd's default 90 s.
 TimeoutStopSec=15

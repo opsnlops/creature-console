@@ -1,3 +1,292 @@
+creature-cli (2.110.7+world0.76.1+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
+
+  * creature-world, creature-house, creature-communicator-gateway: new
+    versions so the memory limits in their units reach the hosts. Each binary
+    package is versioned by its own executable, and these three were not
+    bumped with 2.110.7, so their packages kept the installed version and
+    were never upgraded (#313).
+
+ -- April White <april@creature.engineering>  Sat, 05 Dec 2026 12:00:00 -0800
+
+creature-cli (2.110.7+world0.76.0+house0.10.4+gateway0.2.3+body0.2.7) unstable; urgency=medium
+
+  * creature-cli, creature-mqtt, creature-agent, creature-body: the Linux
+    websocket client keeps one connection. When the server flapped, every
+    failure was heard twice and scheduled two reconnects, and a late close
+    from an old connection dropped the live one without closing it, so the
+    connections multiplied: about 230 at once on 2026-12-04, each feeding the
+    same unbounded queue, until creature-mqtt ran the host out of memory. Now
+    each connection's end is heard once, from its own close; there is one
+    pending reconnect; an upgrade that never answers is closed after 30 s;
+    and a run of proxy 502s backs off to 30 s instead of retrying every 2 s
+    (#314).
+  * Every packaged service has a memory limit: MemoryHigh, where the kernel
+    starts slowing it, MemoryMax, where it is OOM-killed inside its own cgroup
+    and restarted, and no swap. creature-mqtt grew to 58.8 GB on 2026-12-05
+    and took the whole host down with it (#313, #314).
+
+ -- April White <april@creature.engineering>  Sat, 05 Dec 2026 09:30:00 -0800
+
+creature-cli (2.110.6+world0.76.0+house0.10.4+gateway0.2.3+body0.2.6) unstable; urgency=medium
+
+  * creature-cli, creature-mqtt, creature-body: they understand the
+    host-sensor-report message creature-controller 4.9.0 sends about the
+    computer it runs on, and pass it by for now. Each logged it as an unknown
+    message, every two seconds for every creature (#312).
+
+ -- April White <april@creature.engineering>  Fri, 04 Dec 2026 21:30:20 -0800
+
+creature-cli (2.110.5+world0.76.0+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
+
+  * creature-world: the car's GPS says where April is while the car is on or
+    was on in the last two hours; her phone's does once it has been off a
+    while, so places can be taught after a flight. A car's fix while driving
+    can end a place but never start one: arriving comes from the fix it sends
+    as it parks. A fix told more than fifteen minutes late places no one,
+    unless it is the car's park and the car is still there. A pin placed by
+    hand may now reach as little as 30 m; one learned from a fix keeps 75 m
+    (#310).
+
+ -- April White <april@creature.engineering>  Sat, 28 Nov 2026 16:43:49 -0800
+
+creature-cli (2.110.5+world0.75.7+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
+
+  * creature-agent: the librarian sees the ids that hold only the birds'
+    memories or a place's pin, by id alone, and may propose merging them.
+    It was shown only kept facts, so one place under five such ids was never
+    seen twice and never merged (#309).
+
+ -- April White <april@creature.engineering>  Sat, 28 Nov 2026 14:26:06 -0800
+
+creature-cli (2.110.4+world0.75.7+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
+
+  * creature-world: a duplicate can be merged into a character. The birds
+    knew Hopper, April's car, as thing:hopper, while the car writes to
+    character:hopper; "birds are never merged" also refused joining a
+    duplicate onto a character. A bird is still never merged away, and a
+    merge into a character never starts checked (#306).
+
+ -- April White <april@creature.engineering>  Sat, 28 Nov 2026 00:05:55 -0800
+
+creature-cli (2.110.4+world0.75.6+house0.10.4+gateway0.2.3+body0.2.5) unstable; urgency=medium
+
+  * creature-body: it asks Creature Server for the creatures' names again when
+    one that has not been named reports. It asked once, so started before the
+    server it said nothing about any bird until it was restarted (#301).
+
+ -- April White <april@creature.engineering>  Tue, 24 Nov 2026 20:15:02 -0800
+
+creature-cli (2.110.4+world0.75.6+house0.10.4+gateway0.2.3+body0.2.4) unstable; urgency=medium
+
+  * creature-world: news told late ends nothing newer. The house says every
+    state again when it starts, and an old "left" ended what April had since
+    told a bird, before it began (#300). A fact is never ended before its
+    start, and one already stored that way no longer fails the page it is on.
+  * creature-agent: the librarian files the night without the list of what
+    was written over when the World cannot give it, instead of losing the
+    night (#300).
+
+ -- April White <april@creature.engineering>  Tue, 24 Nov 2026 19:38:15 -0800
+
+creature-cli (2.110.3+world0.75.5+house0.10.4+gateway0.2.3+body0.2.4) unstable; urgency=medium
+
+  * creature-world: accepting an event no longer scans the whole event log.
+    The check for an event already accepted could not use its partial index,
+    so it took about 180 ms for each event and grew with the log; it now
+    states the index's condition and uses it (#299). No migration.
+
+ -- April White <april@creature.engineering>  Tue, 24 Nov 2026 19:02:17 -0800
+
+creature-cli (2.110.3+world0.75.4+house0.10.4+gateway0.2.3+body0.2.4) unstable; urgency=medium
+
+  * creature-agent: Beaky's nightly memory and the librarian move from
+    gpt-6-astra to gpt-6.2-astra, which is cheaper ($8/$40 per million
+    tokens, from $10/$50); the chorus's nights (Mango, Kenny, Caroll) move
+    from gpt-6.1-sol to gpt-6.2-sol at the same price (#298). A batch
+    already submitted finishes on the model it was sent with. The bird
+    yamls in /etc/creature/agent are conffiles: answer Y to take the
+    packaged versions.
+
+ -- April White <april@creature.engineering>  Tue, 17 Nov 2026 18:44:40 -0800
+
+creature-cli (2.110.2+world0.75.4+house0.10.4+gateway0.2.3+body0.2.4) unstable; urgency=medium
+
+  * creature-agent: Beaky's packaged config moves her mind from gpt-6.1-sol
+    to gpt-6.2-sol, at the same price; her fast tier and memory model are
+    unchanged (#297). /etc/creature/agent/beaky.yaml is a conffile: answer
+    Y to take the packaged version if it was edited locally.
+
+ -- April White <april@creature.engineering>  Tue, 17 Nov 2026 18:33:28 -0800
+
+creature-cli (2.110.1+world0.75.4+house0.10.4+gateway0.2.3+body0.2.4) unstable; urgency=medium
+
+  * creature-agent: the birds are told that a voice cue colours only the
+    sentence it is in, because a line is voiced a sentence at a time; a
+    feeling that lasts is given again at the start of the next sentence
+    (#296).
+
+ -- April White <april@creature.engineering>  Sun, 15 Nov 2026 21:30:16 -0800
+
+creature-cli (2.110.0+world0.75.4+house0.10.4+gateway0.2.3+body0.2.4) unstable; urgency=medium
+
+  * creature-agent: a bird can read April's project notebook (#294). With
+    agentMemoryMcpUrl set, the agent-memory MCP's search, get and list_tags
+    are offered to the model as agent_memory_* tools beside the world's;
+    its write tools are never offered and a call to them is refused in the
+    mind. The MCP client keeps a session for servers that need one and reads
+    event-stream answers.
+  * creature-agent ships shared production settings for every mind in
+    /etc/creature/agent/common.yaml; creature-agent@<bird> lays its own
+    yaml over them key by key (--base-config-path), and ~ turns a shared
+    key off for one bird. It carries the notebook's address, so every bird
+    can read it after this upgrade.
+  * The flock's production configs ship as conffiles:
+    /etc/creature/agent/{beaky,mango,kenny,caroll}.yaml, holding only what is
+    each bird's own. llmSystemPrompt is no longer required in world mode
+    with a persona file.
+
+ -- April White <april@creature.engineering>  Sat, 14 Nov 2026 17:30:00 -0800
+
+creature-cli (2.109.4+world0.75.4+house0.10.4+gateway0.2.3+body0.2.4) unstable; urgency=medium
+
+  * creature-mqtt runs as a DynamicUser with the World units' hardening, never
+    root (#292). It writes nothing to disk; /etc/default/creature-mqtt is read
+    by systemd before privileges drop.
+  * Every package ships debian/copyright: the MIT license (#293). The
+    repository is MIT-licensed too (LICENSE).
+
+ -- April White <april@creature.engineering>  Sat, 14 Nov 2026 09:30:00 -0800
+
+creature-cli (2.109.3+world0.75.3+house0.10.3+gateway0.2.2+body0.2.3) unstable; urgency=medium
+
+  * creature-cli and creature-mqtt ship manual pages (#291): creature-cli(1),
+    every subcommand included, with how to connect, the two relays it ships
+    and /etc/default/creature-relay; creature-mqtt(8), with the
+    /etc/default/creature-mqtt settings its unit passes. Every package in
+    this repository now has one, and the layout check requires it.
+
+ -- April White <april@creature.engineering>  Fri, 13 Nov 2026 23:45:00 -0800
+
+creature-cli (2.109.2+world0.75.3+house0.10.3+gateway0.2.2+body0.2.3) unstable; urgency=medium
+
+  * Every binary is linked with the toolchain's lld and -z relro -z now
+    (#290). Swift 6.4 linked with GNU ld, which put the whole program image
+    in one readable, writable and executable segment and could emit no
+    GNU_RELRO; the binaries now have W^X segments, RELRO, BIND_NOW and PIE.
+    scripts/check_package_layout.sh fails the build if any regresses.
+
+ -- April White <april@creature.engineering>  Thu, 12 Nov 2026 23:00:00 -0800
+
+creature-cli (2.109.1+world0.75.2+house0.10.2+gateway0.2.1+body0.2.2) unstable; urgency=medium
+
+  * Packaging follows the fleet packaging policy (#290):
+    - creature-world, creature-house, creature-body and
+      creature-communicator-gateway install to /usr/bin, never /bin
+      (Policy 10.1). Units and docs follow.
+    - Every Creature World package ships a manual page in section 8: options
+      generated by swift-argument-parser from the parser itself, configuration
+      written by hand in debian/man/. Each package's operator manual is
+      installed under /usr/share/doc.
+    - /etc/default/creature-world, -communicator-gateway and -agent are 0600:
+      they hold telemetry keys and the MongoDB URI. Existing hosts keep their
+      edited file and its old mode; chmod 600 them by hand.
+    - creature-agent and creature-agent@ run as a DynamicUser, never root.
+      systemd moves each mind's existing state to /var/lib/private on its
+      first start.
+    - The packaged agent.yaml no longer carries an API key placeholder; the
+      key is OPENAI_API_KEY in /etc/default/creature-agent.
+    - Packages are built on Debian trixie (Dockerfile.debian) in CI too, and
+      lintian reports on every build (report-only).
+  * creature-house 0.10.2: --config help no longer repeats its default.
+
+ -- April White <april@creature.engineering>  Thu, 12 Nov 2026 22:00:00 -0800
+
+creature-cli (2.109.0+world0.75.1+house0.10.1+gateway0.2.0+body0.2.1) unstable; urgency=medium
+
+  * creature-house 0.10.1: ESPN tells one play in updates that differ only by
+    spacing, the first sometimes with a garbled down ("4th & 19", then
+    "2nd & 10"), and each opened a scene. Write-ups are now compared ignoring
+    spacing, and the same play with another down is a correction
+    (corrected: true) (#287).
+  * creature-world 0.75.1: a correction keeps game.playing right and opens no
+    scene; the game so far collapses repeated records of one play and never
+    lists a play before itself.
+
+ -- April White <april@creature.engineering>  Sun, 08 Nov 2026 17:40:00 -0800
+
+creature-cli (2.109.0+world0.75.0+house0.10.0+gateway0.2.0+body0.2.1) unstable; urgency=medium
+
+  * creature-house 0.10.0: every game event under way carries both sides'
+    short names and timeouts left, for the World's scoreboard (#287).
+  * creature-world 0.75.0: the scoreboard. game.playing keeps the down,
+    yards to go, where the ball is, yards to the end zone, the line to gain
+    and timeouts, and a game's stage note says them: "Next: Seattle Seahawks
+    have it, 4th and 7 at the ARI 26, 26 yards from the end zone, the line
+    to gain at the ARI 19." April: "having the server keep track of the
+    score, what the down counter is, where the bar is, etc."
+
+ -- April White <april@creature.engineering>  Sun, 08 Nov 2026 17:15:00 -0800
+
+creature-cli (2.109.0+world0.74.0+house0.9.1+gateway0.2.0+body0.2.1) unstable; urgency=medium
+
+  * creature-house 0.9.1: a score carries points, how many it added, and an
+    event never reuses a write-up the World already heard. ESPN moved the
+    score to 17-3 before writing up the field goal, so the birds were told
+    the run before it again, and Beaky passed (#287).
+  * creature-world 0.74.0: "just scored 3 points against ...", and the down
+    reads "next: 4th & 7" - two birds took the down after a 3rd-down run as
+    a fourth down converted. And the game so far: a game's stage note now
+    reads the game's own record for the down the play started from, the two
+    plays before it, and the drive so far. April: "Would we get a better
+    show performance if we modeled the game in the server's memory?"
+
+ -- April White <april@creature.engineering>  Sun, 08 Nov 2026 16:45:00 -0800
+
+creature-cli (2.109.0+world0.73.0+house0.9.0+gateway0.2.0+body0.2.1) unstable; urgency=medium
+
+  * creature-house 0.9.0: every other snap in a game under way is game.play
+    (#287), once the down moves; a timeout's write-up is not a play.
+  * creature-world 0.73.0: game.play keeps game.playing current, has its own
+    stage note, and the packaged world.json asks the lead about each with no
+    cooldown. A house question never interrupts an open scene, so it paces
+    itself. April: "Let's try every play and see how annoying it is."
+    Add the line to a hand-edited world.json.
+  * Every game stage note now ends by inviting the birds to feel it out loud
+    as fans of April's team, each in their own way. April: "It's fun when
+    they get super happy on good plays."
+
+ -- April White <april@creature.engineering>  Sun, 08 Nov 2026 15:45:00 -0800
+
+creature-cli (2.109.0+world0.72.0+house0.8.0+gateway0.2.0+body0.2.1) unstable; urgency=medium
+
+  * creature-world 0.72.0: a broadcast delay for the game (#288). April's TV
+    runs about 15 s behind ESPN's feed, so the birds remarked on plays before
+    she saw them. While house.games_delay holds, every game event waits that
+    many seconds on a world timer before the World takes it in, ESPN's time
+    intact, so the score the birds know and the scenes they open both wait
+    for the TV. Held at most 120 s; an event the World already has is never
+    held.
+  * creature-agent 2.109.0: the learning contract tells a bird to keep
+    "YouTube TV is 15 seconds behind" as house.games_delay, for today.
+    No functional change in creature-cli or creature-mqtt.
+
+ -- April White <april@creature.engineering>  Sun, 08 Nov 2026 15:00:00 -0800
+
+creature-cli (2.108.0+world0.71.0+house0.8.0+gateway0.2.0+body0.2.1) unstable; urgency=medium
+
+  * creature-house 0.8.0: during a game the house also reports first downs,
+    enforced flags and replay reviews (#287): game.first_down, game.penalty
+    (penalty_on, foul, yards; declined and offsetting flags are not news) and
+    game.reviewed (challenged_by, outcome). ESPN writes a review up only once
+    it is decided, so the birds hear the ruling, never the flag. One play is
+    one event, the biggest of score, possession, review, flag, first down.
+  * creature-world 0.71.0: the three keep game.playing current, have their
+    own stage notes, and the packaged world.json asks the lead about each:
+    reviews and flags 60 s apart, every first down with no cooldown. April:
+    "I want them to chat more." Add the lines to a hand-edited world.json.
+
+ -- April White <april@creature.engineering>  Sun, 08 Nov 2026 14:30:00 -0800
+
 creature-cli (2.108.0+world0.70.0+house0.7.2+gateway0.2.0+body0.2.1) unstable; urgency=medium
 
   * creature-world 0.70.0: conversation history reads backward (#282).

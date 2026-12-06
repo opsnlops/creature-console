@@ -325,6 +325,71 @@ struct LibrarianTests {
         #expect(proposal.dropped == 7)
     }
 
+    /// A memory about `subject`, kept by `bird`, the way the nightly memory files one.
+    private func memory(_ subject: EntityID, id: String) throws -> Fact {
+        try kept(subject, "memory.episode.beaky.2026-10-24.2", "April told us", id: id)
+    }
+
+    /// A place's pin, as the World holds it: world-only, never a mind's.
+    private func pin(_ subject: EntityID, id: String) throws -> Fact {
+        try Fact(
+            factID: FactID(validating: "fact:\(id)"), subjectID: subject, predicate: "place.geo",
+            value: .object([
+                "type": .string("Point"), "coordinates": .array([.number(-1), .number(1)]),
+                "radius_m": .number(75), "fixes": .number(1),
+            ]),
+            epistemic: EpistemicState(type: .observed, confidence: 1), validFrom: now,
+            derivedFrom: [], producer: FactProducer(kind: "world", id: "places", version: "1"),
+            origin: SourceID(validating: "world:places"))
+    }
+
+    /// #309: a church filed as `place:uu-church-test` and `thing:uu-church-test` held only the
+    /// birds' memories, and a grocery store only a pin, so the librarian saw neither and never
+    /// proposed a merge. It is now shown each such id by name alone - no memory, no point.
+    @Test("Ids holding only memories or a pin are listed by id alone, never what they hold")
+    func unseenIdsAreListedByIdAlone() throws {
+        let (learned, _) = try record()
+        let church = try EntityID(validating: "place:uu-church-test")
+        let churchToo = try EntityID(validating: "thing:uu-church-test")
+        let store = try EntityID(validating: "place:grocery-store-test")
+        let gone = try EntityID(validating: "thing:merged-away-test")
+        let unseen = Librarian.unseen(
+            memories: [
+                try memory(church, id: "00000000-0000-4000-8000-0000000000a1"),
+                try memory(churchToo, id: "00000000-0000-4000-8000-0000000000a2"),
+                try memory(beaky, id: "00000000-0000-4000-8000-0000000000a3"),
+                try memory(april, id: "00000000-0000-4000-8000-0000000000a4"),
+                try memory(gone, id: "00000000-0000-4000-8000-0000000000a5"),
+            ],
+            pins: [try pin(store, id: "00000000-0000-4000-8000-0000000000a6")],
+            learned: learned, merged: [gone])
+        // April holds kept facts, Beaky is a bird, the merged id is gone: none is unseen.
+        #expect(unseen.map(\.id) == [store, church, churchToo])
+        #expect(unseen.map(\.pinned) == [true, false, false])
+        let record = Librarian.record(learned: learned, overwritten: [], kinds: [], unseen: unseen)
+        #expect(record.contains("place:grocery-store-test (a pinned place)"))
+        #expect(record.contains("thing:uu-church-test"))
+        #expect(!record.contains("April told us"))
+    }
+
+    @Test("A same may name an id that holds only memories or a pin; a made-up id still drops")
+    func aSameMayNameAnUnseenId() throws {
+        let (learned, overwritten) = try record()
+        let church = try EntityID(validating: "place:uu-church-test")
+        let churchToo = try EntityID(validating: "thing:uu-church-test")
+        let proposal = Librarian.proposal(
+            from: answer(
+                """
+                {"same": [{"ids": ["place:uu-church-test", "thing:uu-church-test"],
+                           "keep": "place:uu-church-test", "sure": true, "reason": "the same name"},
+                          {"ids": ["place:uu-church-test", "thing:made-up"],
+                           "keep": "place:uu-church-test", "sure": true}]}
+                """), learned: learned, overwritten: overwritten,
+            unseen: [.init(id: church, pinned: true), .init(id: churchToo, pinned: false)])
+        #expect(proposal.same.map(\.ids) == [[church, churchToo]])
+        #expect(proposal.dropped == 1)
+    }
+
     @Test("An answer that is not JSON proposes nothing, and says so")
     func nonsenseProposesNothing() throws {
         let (learned, overwritten) = try record()
@@ -396,7 +461,8 @@ struct LibrarianTests {
             // The room's facts alone: nothing learned in a whisper is filed (#263).
             #expect(request.uri.queryParameters["room"].map(String.init) == "true")
             let origin = request.uri.queryParameters["origin_prefix"].map(String.init)
-            await origins.note(origin ?? "")
+            // The ids with only memories or a pin are asked by kind, not origin (#309).
+            if let origin { await origins.note(origin) }
             return Response(
                 status: .ok, headers: [.contentType: "application/json"],
                 body: ResponseBody(
@@ -585,6 +651,65 @@ struct LibrarianTests {
         #expect(await asked.prompts.first?.contains("What April said") == false)
         #expect(await asked.prompts.first?.contains("What you asked April") == false)
         #expect(await casts.events.first?.payload["heard"] == .number(0))
+    }
+
+    @Test("A World that cannot say what was written over still has the night filed (#300)")
+    func filesWithoutTheOverwritten() async throws {
+        let (learned, _) = try record()
+        let router = Router(context: BasicRequestContext.self)
+        router.get("world/v1/facts") { request, _ in
+            let origin = request.uri.queryParameters["origin_prefix"].map(String.init)
+            return Response(
+                status: .ok, headers: [.contentType: "application/json"],
+                body: ResponseBody(
+                    byteBuffer: ByteBuffer(
+                        bytes: try WorldJSON.makeEncoder().encode(
+                            WorldFactPage(
+                                facts: origin == "mind:" ? learned : [], nextFactID: nil,
+                                hasMore: false)))))
+        }
+        // As on 2026-11-23: one fact on the page could not be read, and the World refused it all.
+        router.get("world/v1/facts/overwritten") { _, _ in
+            Response(status: .badRequest)
+        }
+        router.get("world/v1/fact-kinds") { _, _ in
+            Response(
+                status: .ok, headers: [.contentType: "application/json"],
+                body: ResponseBody(
+                    byteBuffer: ByteBuffer(
+                        bytes: try WorldJSON.makeEncoder().encode(FactKindPage(kinds: [])))))
+        }
+        let application = Application(
+            router: router, configuration: .init(address: .hostname("127.0.0.1", port: 0)))
+        let casts = Casts()
+        let asked = Asked()
+        let beaky = self.beaky
+        let now = self.now
+        try await application.test(.live) { liveClient in
+            let port = try #require(liveClient.port)
+            let client = HTTPClient(eventLoopGroupProvider: .singleton)
+            defer { Task { try? await client.shutdown() } }
+            try await Librarian(
+                worldURL: URL(string: "http://localhost:\(port)/world/v1")!, characterID: beaky,
+                persona: .text("You are Beaky."),
+                model: MemoryModel(
+                    modelName: "gpt-6-astra",
+                    ask: { transcript in
+                        await asked.note(transcript.last?.content ?? "")
+                        return Data("{}".utf8)
+                    }),
+                cast: { await casts.note($0) }, client: client,
+                logger: Logger(label: "librarian-tests")
+            ).file(
+                day: "2026-10-14",
+                run: try EventID(validating: "5a8b0c8e-0000-4000-8000-000000000231"), now: now)
+        }
+        #expect(await asked.prompts.count == 1)
+        #expect(
+            await casts.events.map(\.type) == [
+                try WorldEventType(validating: LibrarianFiling.filedEventType)
+            ])
+        #expect(await casts.events.first?.payload["overwritten"] == .number(0))
     }
 
     @Test("A night with nothing kept asks nothing")

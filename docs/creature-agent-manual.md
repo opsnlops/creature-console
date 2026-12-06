@@ -39,8 +39,14 @@ directory `/etc/creature/agent/` for per-character configurations, and the conff
 `/etc/default/creature-agent` (Creature Server host/port for the unit's `--host`/`--port`, and
 the optional `OTEL_*` exporter settings); upgrades preserve local edits to all of them. On a host that already had a hand-made
 `/etc/default/creature-agent` before `2.55.1`, dpkg asks about the conffile on the first upgrade —
-keep the local version. The unit declares `StateDirectory=creature-agent`, so
-`/var/lib/creature-agent` exists and is writable for the world-mode cursor. Build packages
+keep the local version. Keys (`OPENAI_API_KEY`, `OPENAI_MEMORY_API_KEY`) go in the
+`/etc/default` files, which are mode 0600 from `2.109.1` (an existing, edited file keeps its old
+mode: `chmod 600` it), never in the YAML. The units run as a systemd `DynamicUser`, never root
+(since `2.109.1`), and declare `StateDirectory=creature-agent` (`creature-agent/<instance>` for the
+template), which is the only place a mind can write: systemd moves an existing root-owned
+directory to `/var/lib/private` on first start and keeps the old path as a symlink. Leave
+`stateDirectory` unset, or point it inside that directory. `man creature-agent` covers every
+option and file. Build packages
 locally with [`./build_debs.sh`](../README.md#debian-packages) instead of waiting for CI.
 Upgrading restarts whatever is running — `creature-agent.service` and every active
 `creature-agent@<instance>` — on the new version (#144, since `2.58.1`); a fresh install starts
@@ -91,7 +97,7 @@ Shared keys:
 | `creatureId` | required | Creature Server creature **UUID** Beaky speaks through (both modes; Beaky is `4754fc0e-1706-11ef-931d-bbb95a696e2e`). The sample file's `<uuid>` placeholder makes Creature Server refuse every session with `creature_id must be a UUID` |
 | `llmBackend` | `openai` | `openai` or `local`; world mode requires `local` |
 | `llmModel` | `gpt-5.2` | model name sent to the backend |
-| `llmSystemPrompt` | required | the character's persona |
+| `llmSystemPrompt` | required, except in world mode with `personaPath` | the character's persona as one prompt; a world-mode mind with a persona file never sends it, so from `2.110.0` it may be left out |
 | `llmTemperature` | `1.0` | |
 | `localLlmHost` / `localLlmPort` | `10.69.66.4` / `1234` | llama-server (OpenAI-compatible) |
 | `localLlmMaxTokens` | `100` | enough for a short reply; set `400` or so in world mode so a story fits. If the model is cut off by this cap, the unfinished last sentence is dropped rather than spoken (#157) |
@@ -100,6 +106,18 @@ MQTT mode keys (`mqttHost`, `mqttPort`, `mqttReconnectBackoff`, `fallbackSpeech`
 `maxConcurrentTasks`, `minSentenceChars`, `areas`) are documented in the sample file. `areas` is
 required in MQTT mode and optional in world mode.
 
+**Shared settings** (`2.110.0`, #294). `creature-agent@<bird>` reads
+`/etc/creature/agent/common.yaml` (`--base-config-path`) and lays the bird's own
+`/etc/creature/agent/<bird>.yaml` over it key by key: a key the bird sets wins, whole (lists and
+maps are replaced, not merged), and a key set to `~` turns the shared setting off for that bird.
+The package ships the flock's production values there (a conffile, so an edit is kept): `mode`,
+`llmBackend`, `llmReasoningEffort`, `worldUrl`, `worldMcpUrl`, `agentMemoryMcpUrl` and `timeZone`.
+A missing file is skipped with a notice. The four birds' own files ship too
+(`/etc/creature/agent/{beaky,mango,kenny,caroll}.yaml`, from `debian/creature-agent-<bird>.yaml`):
+each holds only what is its own - `characterEntityId`, `personaPath`, `creatureId`, `llmModel`,
+`llmServiceTier`, `llmMemoryModel`, and `librarian` on Beaky. Who a bird is lives in its persona
+file, never in its config. A test decodes all of them, so a mistyped key's value fails CI.
+
 World mode keys:
 
 | Key | Default | Meaning |
@@ -107,13 +125,14 @@ World mode keys:
 | `worldUrl` | `http://127.0.0.1:8001/world/v1` | Creature World API |
 | `characterEntityId` | `character:beaky` | which character this process is |
 | `personEntityId` | `person:april` | whose utterances it answers (first version) |
-| `stateDirectory` | `/var/lib/creature-agent` | where the world cursor is kept |
+| `stateDirectory` | systemd's `STATE_DIRECTORY` (`/var/lib/creature-agent/<instance>`) | where the world cursor is kept; under `DynamicUser` it must stay inside the unit's `StateDirectory` |
 | `maximumReplyAge` | `3600` | seconds; older messages become recorded `stale` silences |
 | `maximumContextTurns` | `20` | newest prior turns sent to the model |
 | `llmTimeoutSeconds` | `60` | model call deadline |
 | `regionEntityId` | `region:home` | the region this mind logs into; a character is in one region at a time |
 | `stage` | `physical` | `physical` asks the world for the stage and speaks in the room when told to; `communicator_only` never asks (2.55 behaviour) |
 | `worldMcpUrl` | unset | `2.74.1`, OpenAI backend only: WorldMCP as the model's tools, reached by **this mind** (`http://127.0.0.1:8001/world/mcp` beside the world; the LAN address elsewhere). The model asks; the mind runs the call. See *She looks things up* below |
+| `agentMemoryMcpUrl` | `http://10.19.63.10:8787/mcp` from the packaged `common.yaml` | `2.110.0`, OpenAI backend only: April's agent-memory MCP (the notes her coding agents keep on her projects) as **read-only** tools, reached by this mind on the LAN. Independent of `worldMcpUrl`. `~` in a bird's yaml turns it off for that bird. See *She reads April's project notebook* below |
 | `llmCache` | `{store: false, key: true}` | `2.77.2`: the provider's prompt cache knobs - `store` keeps responses on their side, `key` sends `prompt_cache_key`, `retention` sets `prompt_cache_retention` (e.g. `24h`). The raw usage object on every `LLM usage` line says whether a prefix was read (`cached_tokens`) or only written (`cache_write_tokens`); flip one knob at a time |
 | `llmBackend` | `local` | `local` (Mistral on the LAN) or `openai` (`2.61.0`): a mind may run on OpenAI's Responses API, streamed sentence by sentence like the local model, so one bird can be compared against Mistral live (`llm.model` is on every span). The key comes from `OPENAI_API_KEY` in `/etc/default/creature-agent-<instance>` (never in git) or `llmApiKey` |
 | `llmReasoningEffort` | none | `low`, `medium`, or `high` for OpenAI reasoning models; when set, no `temperature` is sent |
@@ -137,7 +156,6 @@ localLlmMaxTokens: 400
 worldUrl: http://10.69.66.1:8001/world/v1
 characterEntityId: character:beaky
 personEntityId: person:april
-stateDirectory: /var/lib/creature-agent
 timeZone: America/Los_Angeles
 personaPath: /etc/creature/agent/personas/beaky.yaml
 llmSystemPrompt: |
@@ -264,6 +282,10 @@ else — persona, facts, the clock, streaming to the room — is identical.
       "they should be able to be curious and sleepy if they want." Each cue costs the room up to
       1.5 s, so the contract asks for them where there is real feeling; code no longer limits
       them.
+    - **A cue colours one sentence** (`2.110.1`, #296, Family Football Night 11-15). A line
+      is voiced a sentence at a time, so a cue only colours the sentence it is in. The contract
+      says so: a feeling that lasts is given again at the start of the next sentence. Code
+      doesn't carry cues forward, since it can't tell `[happy]` from a one-off `[laughs]`.
   - **What counts as a cue.** `WorldCore.VoiceCues` decides: 1–40 characters with a letter, no
     colon, and not `[silence]`. So `[learned: …]`, `[house: …]` and `[quiet: …]` are never
     cues.
@@ -541,6 +563,7 @@ else — persona, facts, the clock, streaming to the room — is identical.
   nor more than four words. The World pins the place where her phone is.
 - **A quiet hour for the cameras** (`2.86.0`, #220). "Ignore the cameras for the next hour" is kept as `[learned: the house | house.cameras_quiet | the yard guy is working | 1h]`, and the world opens no camera scenes until it ends; "you can talk about the cameras again" ends it with `none`. Learned facts take spans now - `30m`, `2h`, at most `12h` - beside today / tomorrow / week / never. On 2026-10-06 the yard guy set off 33 camera scenes after April asked for quiet; the birds stopped mentioning cameras and talked about the weather instead.
 - **A quiet hour for the game** (`2.107.0`, #272). "Beaky, ignore the game for the next hour" is kept the same way, as `[learned: the house | house.games_quiet | watching a movie | 1h]`. The World opens no scene for a score or a change of possession until it ends, and the game is still recorded.
+- **A broadcast delay** (`2.109.0`, #288). "Beaky, YouTube TV is about 15 seconds behind" is kept as `[learned: the house | house.games_delay | 15 | today]`. For the rest of the day the World holds every game event that many seconds before taking it in, so the birds hear of a play as April sees it. `none` ends it.
 - **Most likely April, after a look** (`2.85.3`, #214). The #200 rule said a person on camera *is* April when she is home, and the birds stopped looking - the tree sprayer and the Amazon driver were April. April: "They always assume it's me. (As we tell them to do.) They don't stop to think." Now: most likely her, but a camera sees a shape; a delivery due, a visitor expected, a car not hers, someone working outside, or a person somewhere she would not be may make it somebody else; her word outranks every sighting; and when nothing points elsewhere, speak as if it is her, without drawn-out hedging. Just after the presence sensor sees her arrive it is still "almost certainly" her.
 - **April lives alone** (`2.78.0`, #200). The rule above covered "at the door or inside", and
   April comes home by the driveway and the carport: three birds made her arrival a "mystery
@@ -575,6 +598,20 @@ else — persona, facts, the clock, streaming to the room — is identical.
   retried after thirty seconds (`2.75.3` - deployed together, the mind came up before the
   world did and went a whole evening without tools).
   A local model has no tools.
+- **She reads April's project notebook** (`2.110.0`, #294; `agentMemoryMcpUrl`;
+  `docs/agent-memory-tools-plan.md`). April, after talking projects with Mango: it would have
+  been neat if he could look up the research she was doing as she was doing it. That research
+  is in agent-memory, the shared memory her coding agents keep. With `agentMemoryMcpUrl` set
+  (every bird has it from the packaged `/etc/creature/agent/common.yaml`),
+  the mind offers the model `agent_memory_search`, `agent_memory_get` and
+  `agent_memory_list_tags` beside the world's tools, on the same turns (a question from a
+  person; never a house remark). **Read only:** agent-memory's `remember`, `update`, `edit` and
+  `forget` are never offered, and a call to a name no server offered is refused in the mind
+  before a request is sent. The contract tells her to search with a few plain words, get one
+  entry a section at a time, and say what she read as what April's notes say, never as
+  something she saw. agent-memory keeps sessions: the mind opens one on first use and opens a
+  new one when the server restarts. Each call is a `mind.tool_called` event with
+  `server: agent_memory`; the Viewer (`0.26.0`) shows what was searched.
 - **She settles what she believes** (`2.73.0`, plan Phase 9; `docs/memory-consolidation-plan.md`).
   After the day's episodes, the same run reads the beliefs the flock holds and a month of
   episodes (paged from `GET /v1/facts?predicate_prefix=memory.`) and asks the memory model,
@@ -655,7 +692,10 @@ Beaky's five minutes after she kept it. Two things keep learning durable:
 - **Filing at night.** The mind with `librarian: true` (Beaky), after its own memory step,
   reads every current fact a mind kept (`GET /v1/facts?origin_prefix=mind:`), what a later
   keeping replaced in the last day (`/v1/facts/overwritten`), and the meanings of the families
-  in use, and asks its memory model - batched when it can be - for a proposal: rewrites (facts
+  in use (a World that cannot say what was replaced has the rest filed without it, with a
+  warning, since `2.110.4`, #300), and the ids that hold only the birds' memories or a place's
+  pin and nothing kept, by id alone (`2.110.5`, #309: never what the memories say, never where
+  a pin is; a same may name them, so five ids for one place can be seen side by side), and asks its memory model - batched when it can be - for a proposal: rewrites (facts
   on one topic folded into one, under one name), retires (no longer so), same (ids that are one
   thing; *sure* only when the record says so, never a person from a role alone), kinds (a
   meaning per family), and questions for April. The answer is held to the record: only ids it

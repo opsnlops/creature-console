@@ -9,6 +9,20 @@ struct SceneOpeningTests {
     private let orchard = try! EntityID(validating: "place:orchard")
     private let frontDoor = try! EntityID(validating: "place:front-door")
 
+    @Test("A correction keeps the record and opens no scene (#287)")
+    func correctionOpensNothing() async throws {
+        let team = try EntityID(validating: "team:seahawks")
+        let policy = SceneOpeningPolicy(
+            rules: [],
+            considerRules: [SceneOpeningRule(event: HouseEvents.gamePlay, cooldownSeconds: 0)],
+            gapSeconds: 0)
+        var play = try event(
+            HouseEvents.gamePlay, team, payload: ["down_distance": .string("2nd & 10 at SEA 38")])
+        #expect(await policy.occasion(for: play, at: now) != nil)
+        play.payload["corrected"] = .bool(true)
+        #expect(await policy.occasion(for: play, at: now) == nil)
+    }
+
     @Test("A matching event opens a scene once per cooldown, per place")
     func cooldownPerPlace() async throws {
         let policy = SceneOpeningPolicy(
@@ -402,6 +416,9 @@ struct SceneOpeningTests {
 
     @Test("A score in words the birds can use: who scored on whom, the score, the clock, the play")
     func scoreTriggerText() throws {
+        // April: "Can you ask them to be really emotional, too?" (#287)
+        let fans =
+            " You are watching with April as fans of Seattle Seahawks: feel it out loud, each in your own way - overjoyed at a good play for Seattle Seahawks, crushed or indignant at a bad one."
         let seahawks = try EntityID(validating: "team:seahawks")
         let home = HouseholdSituation(aprilHome: true)
         var payload: [String: WorldJSONValue] = [
@@ -416,6 +433,7 @@ struct SceneOpeningTests {
         }
         let score =
             "Seattle Seahawks 14, Chicago Bears 7 (7:12 - 2nd). The play: J. Smith 12 Yd Run (K. Jones Kick). April is home."
+            + fans
         #expect(
             try said(HouseEvents.gameScored)
                 == "Seattle Seahawks, the team April follows, just scored against Chicago Bears: "
@@ -440,8 +458,54 @@ struct SceneOpeningTests {
         payload["last_play"] = .string("D. Moore punts 44 yards.")
         #expect(
             try said(HouseEvents.gamePossession)
-                == "The ball just went to Chicago Bears in the game between Seattle Seahawks, the team April follows, and Chicago Bears: Seattle Seahawks 14, Chicago Bears 7 (7:12 - 2nd; 1st & 10 at CHI 25). The play: D. Moore punts 44 yards. April is home."
+                == "The ball just went to Chicago Bears in the game between Seattle Seahawks, the team April follows, and Chicago Bears: Seattle Seahawks 14, Chicago Bears 7 (7:12 - 2nd; next: 1st & 10 at CHI 25). The play: D. Moore punts 44 yards. April is home."
+                + fans
         )
+        // How many points, so a field goal is one before ESPN writes it up (#287).
+        var kick = payload
+        kick["possession"] = nil
+        kick["down_distance"] = nil
+        kick["last_play"] = nil
+        kick["scored_by"] = .string("Seattle Seahawks")
+        kick["points"] = .number(3)
+        #expect(
+            SceneOpeningPolicy.triggerText(
+                for: try event(HouseEvents.gameScored, seahawks, payload: kick), place: seahawks,
+                household: home)
+                == "Seattle Seahawks, the team April follows, just scored 3 points against Chicago Bears: Seattle Seahawks 14, Chicago Bears 7 (7:12 - 2nd). April is home."
+                + fans)
+        // A first down, a flag and a review's ruling (#287).
+        payload["last_play"] = .string("Pass for 12 yards.")
+        let state =
+            ": Seattle Seahawks 14, Chicago Bears 7 (7:12 - 2nd; next: 1st & 10 at CHI 25). The play: Pass for 12 yards. April is home."
+            + fans
+        #expect(
+            try said(HouseEvents.gameFirstDown)
+                == "Chicago Bears just picked up a first down in the game between Seattle Seahawks, the team April follows, and Chicago Bears"
+                + state)
+        #expect(
+            try said(HouseEvents.gamePlay)
+                == "The next play in the game between Seattle Seahawks, the team April follows, and Chicago Bears"
+                + state)
+        payload["penalty_on"] = .string("Seattle Seahawks")
+        payload["foul"] = .string("Defensive Pass Interference")
+        payload["yards"] = .number(16)
+        #expect(
+            try said(HouseEvents.gamePenalty)
+                == "A flag in the game between Seattle Seahawks, the team April follows, and Chicago Bears: Defensive Pass Interference on Seattle Seahawks, 16 yards. The score"
+                + state)
+        payload["challenged_by"] = .string("SEATTLE")
+        payload["outcome"] = .string("reversed")
+        #expect(
+            try said(HouseEvents.gameReviewed)
+                == "A replay review just finished in the game between Seattle Seahawks, the team April follows, and Chicago Bears - SEATTLE challenged, and the call was reversed. The score"
+                + state)
+        payload["challenged_by"] = nil
+        payload["outcome"] = .string("stands")
+        #expect(
+            try said(HouseEvents.gameReviewed)
+                == "A replay review just finished in the game between Seattle Seahawks, the team April follows, and Chicago Bears - the booth's review, and the call on the field stands. The score"
+                + state)
         // The final whistle (#276): who won and by how much, nothing of the last play.
         let final: [String: WorldJSONValue] = [
             "team": .string("Seattle Seahawks"), "opponent": .string("Chicago Bears"),
@@ -456,10 +520,11 @@ struct SceneOpeningTests {
         }
         let over =
             "The game between Seattle Seahawks, the team April follows, and Chicago Bears is over: "
-        #expect(try ended("lost") == over + "Seattle Seahawks lost, 17 to 34. April is home.")
-        #expect(try ended("won") == over + "Seattle Seahawks won, 17 to 34. April is home.")
-        #expect(try ended("tied") == over + "it ended in a tie, 17 to 34. April is home.")
-        #expect(try ended(nil) == over + "it ended 17 to 34. April is home.")
+        #expect(
+            try ended("lost") == over + "Seattle Seahawks lost, 17 to 34. April is home." + fans)
+        #expect(try ended("won") == over + "Seattle Seahawks won, 17 to 34. April is home." + fans)
+        #expect(try ended("tied") == over + "it ended in a tie, 17 to 34. April is home." + fans)
+        #expect(try ended(nil) == over + "it ended 17 to 34. April is home." + fans)
     }
 
     private func event(

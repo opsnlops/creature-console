@@ -156,7 +156,10 @@ public actor SceneOpeningPolicy {
     /// (#266). An event the World has not stamped yet has not arrived late.
     public static func isNews(_ event: WorldEventEnvelope, within seconds: TimeInterval) -> Bool {
         guard let received = event.receivedAt else { return true }
-        return received.timeIntervalSince(event.occurredAt) <= seconds
+        // A game event held for the TV (#288) is as fresh as when it was released.
+        var held: TimeInterval = 0
+        if case .number(let value)? = event.payload["held_seconds"] { held = value }
+        return received.timeIntervalSince(event.occurredAt) <= seconds + held
     }
 
     /// The place the scene is about, when this event should open one now; the scene is taken to
@@ -177,6 +180,8 @@ public actor SceneOpeningPolicy {
     /// scene had closed, then found it spent, and nobody was asked about either (#271).
     public func occasion(for event: WorldEventEnvelope, at now: Date) -> Occasion? {
         guard let place = event.subjectIDs.first else { return nil }
+        // A correction keeps the record right and is never news again (#287).
+        if event.payload["corrected"] == .bool(true) { return nil }
         // The birds sleep. Cooldowns are not touched: the first thing after seven may speak.
         if let quietHours, quietHours.contains(now) { return nil }
         // An ending is considered wherever its beginning is: a rule for `camera.vehicle_seen`
@@ -256,7 +261,8 @@ public actor SceneOpeningPolicy {
     /// the birds stop looking (the tree sprayer, the delivery driver: "They always assume
     /// it's me. They don't stop to think." - 2026-09-30, #214).
     public static func triggerText(
-        for event: WorldEventEnvelope, place: EntityID, household: HouseholdSituation = .unknown
+        for event: WorldEventEnvelope, place: EntityID, household: HouseholdSituation = .unknown,
+        earlier: [WorldEventEnvelope] = []
     ) -> String {
         let name = placeName(place)
         switch event.type {
@@ -283,14 +289,16 @@ public actor SceneOpeningPolicy {
             if case .string(let text)? = event.payload["value"] { value = text } else { value = "" }
             return "A reminder of April's is due: \(value). April is home."
         case HouseEvents.gameScored, HouseEvents.gameScoreCorrected, HouseEvents.gamePossession,
-            HouseEvents.gameFinal:
+            HouseEvents.gameFinal, HouseEvents.gameReviewed, HouseEvents.gamePenalty,
+            HouseEvents.gameFirstDown, HouseEvents.gamePlay:
             let home: String =
                 switch household.aprilHome {
                 case true?: " April is home."
                 case false?: " April is away."
                 case nil: ""
                 }
-            return gameText(event) + home
+            return gameText(event) + GameStory.context(of: event, earlier: earlier) + home
+                + gameFeeling(event)
         case HouseEvents.dusk, HouseEvents.dawn:
             var light = ""
             if case .number(let lux)? = event.payload["lux"] {
@@ -329,7 +337,7 @@ public actor SceneOpeningPolicy {
     /// "The Chicago Bears just scored against the Seattle Seahawks, the team April follows:
     /// Seattle Seahawks 7, Chicago Bears 14 (7:12 - 2nd). The play: ..." - or points coming off
     /// the board, a score taken back on review (#269), the ball changing hands, with where it is
-    /// now, or the game over and who won.
+    /// now, a first down, a flag, a review's ruling (#287), or the game over and who won.
     static func gameText(_ event: WorldEventEnvelope) -> String {
         func text(_ key: String) -> String? {
             switch event.payload[key] {
@@ -354,27 +362,78 @@ public actor SceneOpeningPolicy {
                 "The game between \(team), the team April follows, and \(opponent) is over: \(outcome)."
         }
         let scorer = text("scored_by")
+        // "just scored 3 points": a field goal, even before ESPN writes the play up (#287).
+        let scored: String =
+            switch text("points") {
+            case "1"?: "just scored 1 point"
+            case let points?: "just scored \(points) points"
+            case nil: "just scored"
+            }
+        let ruling =
+            switch text("outcome") {
+            case "reversed"?: ", and the call was reversed"
+            case "upheld"?: ", and the call was upheld"
+            case "stands"?: ", and the call on the field stands"
+            default: ""
+            }
+        let game = "the game between \(team), the team April follows, and \(opponent)"
         var line =
-            if event.type == HouseEvents.gamePossession {
+            if event.type == HouseEvents.gamePlay {
+                "The next play in \(game)"
+            } else if event.type == HouseEvents.gameFirstDown {
+                "\(text("possession") ?? "The side with the ball") just picked up a first down in \(game)"
+            } else if event.type == HouseEvents.gamePenalty {
+                "A flag in \(game): \(text("foul") ?? "a foul") on \(text("penalty_on") ?? "one side")"
+                    + (text("yards").map { ", \($0) yards" } ?? "") + ". The score"
+            } else if event.type == HouseEvents.gameReviewed {
+                "A replay review just finished in \(game)"
+                    + (text("challenged_by").map { " - \($0) challenged" }
+                        ?? " - the booth's review")
+                    + ruling + ". The score"
+            } else if event.type == HouseEvents.gamePossession {
                 "The ball just went to \(text("possession") ?? "the other side") in the game between \(team), the team April follows, and \(opponent)"
             } else if event.type == HouseEvents.gameScoreCorrected {
                 "Points just came off the board in the game between \(team), the team April follows, and \(opponent) - a score taken back. It now stands"
             } else if scorer == team {
-                "\(team), the team April follows, just scored against \(opponent)"
+                "\(team), the team April follows, \(scored) against \(opponent)"
             } else if let scorer {
-                "\(scorer) just scored against \(team), the team April follows"
+                "\(scorer) \(scored) against \(team), the team April follows"
             } else {
                 "Both sides scored in the game between \(team), the team April follows, and \(opponent)"
             }
         line +=
             ": \(team) \(text("team_score") ?? "0"), \(opponent) \(text("opponent_score") ?? "0")"
-        let when = [text("clock"), text("down_distance")].compactMap { $0 }
+        // The down is what comes next, not the down the play was run on: "4th & 7" after a
+        // 3rd-down run read to two birds as a fourth down converted (#287).
+        // The scoreboard when the World can keep one (#287); ESPN's own words when not.
+        let board = Scoreboard(event.payload).flatMap { $0.yardsToEndZone == nil ? nil : $0 }
+        let when = [
+            text("clock"), board == nil ? text("down_distance").map { "next: \($0)" } : nil,
+        ].compactMap { $0 }
         if !when.isEmpty { line += " (\(when.joined(separator: "; ")))" }
         line += "."
-        if let play = text("last_play") {
+        if let board, let holder = text("possession") {
+            line += " Next: \(holder) have it, \(board.words)."
+        }
+        if let ours = text("team_timeouts"), let theirs = text("opponent_timeouts") {
+            line += " Timeouts left: \(team) \(ours), \(opponent) \(theirs)."
+        }
+        if let play = text("last_play")?.trimmingCharacters(in: .whitespacesAndNewlines) {
             line += " The play: \(play)" + (play.hasSuffix(".") ? "" : ".")
         }
         return line
+    }
+
+    /// How to watch it (#287): April, watching with the birds, "Can you ask them to be really
+    /// emotional, too? It's fun when they get super happy on good plays." A fan's invitation,
+    /// each bird in its own way; whether this play deserves it is still theirs to judge.
+    static func gameFeeling(_ event: WorldEventEnvelope) -> String {
+        let team: String =
+            if case .string(let name)? = event.payload["team"], !name.isEmpty { name } else {
+                "April's team"
+            }
+        return
+            " You are watching with April as fans of \(team): feel it out loud, each in your own way - overjoyed at a good play for \(team), crushed or indignant at a bad one."
     }
 
     /// `place:front-door` → "the front door"; `person:april` → "April".

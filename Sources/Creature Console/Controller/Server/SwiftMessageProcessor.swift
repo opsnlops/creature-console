@@ -20,6 +20,11 @@ final class SwiftMessageProcessor: MessageProcessor {
         await BoardSensorReportMessageProcessor.processBoardSensorReport(boardSensorReport)
     }
 
+    func processHostSensorReport(_ hostSensorReport: HostSensorReport) async {
+        await CreatureHealthCache.shared.addHostSensorData(
+            hostSensorReport, forCreature: hostSensorReport.creatureId)
+    }
+
     func processCacheInvalidation(_ cacheInvalidation: CacheInvalidation) async {
         CacheInvalidationProcessor.process(cacheInvalidation)
     }
