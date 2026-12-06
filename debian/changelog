@@ -1,3 +1,12 @@
+creature-cli (2.110.7+world0.76.2+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
+
+  * creature-world: every World MCP tool now carries a title and annotations
+    saying it only reads (readOnlyHint true, destructiveHint false,
+    idempotentHint true, openWorldHint false). A tool with no readOnlyHint
+    is assumed to write, so ChatGPT asked before every World query (#317).
+
+ -- April White <april@creature.engineering>  Sat, 05 Dec 2026 18:00:00 -0800
+
 creature-cli (2.110.7+world0.76.1+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
 
   * creature-world, creature-house, creature-communicator-gateway: new
