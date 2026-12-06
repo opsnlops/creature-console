@@ -1,21 +1,25 @@
 import Common
+import CreatureAppSupport
 import OSLog
 import SwiftData
 import SwiftUI
 
 actor AppBootstrapper {
     static let shared = AppBootstrapper()
-    private var hasStarted = false
+    /// Keeps the launch import to one run, and keeps a foreground refresh from running until
+    /// it has finished. The scene goes `.active` just after launch, so without this the
+    /// refresh fetched every list a second time (#319).
+    private var gate = CacheSyncGate()
     private let logger = Logger(
         subsystem: "io.opsnlops.CreatureConsole", category: "AppBootstrapper")
 
     public func startIfNeeded() async {
-        guard !hasStarted else { return }
-        hasStarted = true
+        guard gate.beginLaunch() else { return }
 
         // Under the test runner the host app must stay quiet: the websocket pipeline would
         // stream server logs into the real SwiftData store while suites create containers
-        // in parallel, corrupting CoreData's model cache (issue #38).
+        // in parallel, corrupting CoreData's model cache (issue #38). The launch is never
+        // marked finished here, so foreground refreshes stay quiet too.
         guard !TestRun.isActive else {
             logger.info("test run detected — skipping app bootstrap")
             return
@@ -39,11 +43,22 @@ actor AppBootstrapper {
             await AppState.shared.postNotice(message)
         }
 
+        gate.finishLaunch()
+
         // Now that caches are populated, set to idle
         await AppState.shared.setCurrentActivity(.idle)
     }
 
+    /// Re-imports every cache when a scene comes back to the foreground. Skipped while the
+    /// launch import is still running (it is already fetching fresh data) and while another
+    /// refresh is running.
     public func refreshCachesAfterWake() async {
+        guard gate.beginRefresh() else {
+            logger.debug("Skipping wake refresh: launch import or another refresh is running")
+            return
+        }
+        defer { gate.finishRefresh() }
+
         logger.debug("Refreshing caches after wake")
 
         let imports = await importCachesSequentially()
