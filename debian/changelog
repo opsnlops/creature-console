@@ -1,3 +1,13 @@
+creature-cli (2.113.0+world0.76.2+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
+
+  * creature-cli, creature-agent, creature-mqtt: rebuilt against the
+    updated Common client (exchange parts decode their speaker, exchanges
+    decode their cast and stage, and an exchange can be turned into a
+    dialog script draft, #324; dialog size limits are measured in UTF-8
+    bytes, as the server does); no behaviour change.
+
+ -- April White <april@creature.engineering>  Sat, 12 Dec 2026 18:00:00 -0800
+
 creature-cli (2.112.0+world0.76.2+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
 
   * creature-cli: `exchanges play <session-id>` replays a whole streamed

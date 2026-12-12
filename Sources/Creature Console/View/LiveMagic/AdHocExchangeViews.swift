@@ -4,6 +4,7 @@
 import Combine
 import Common
 import Foundation
+import OSLog
 import SwiftUI
 
 #if os(iOS) || os(macOS)
@@ -46,6 +47,8 @@ struct ExchangeShareRequest: Equatable, Sendable {
 struct AdHocExchangeListView: View {
 
     private let server = CreatureServerClient.shared
+    private let logger = Logger(
+        subsystem: "io.opsnlops.CreatureConsole", category: "AdHocExchanges")
 
     @State private var exchanges: [AdHocExchange] = []
     @State private var isLoading = false
@@ -59,6 +62,8 @@ struct AdHocExchangeListView: View {
         @State private var lastFilmed: AdHocExchange?
         @State private var playTask: Task<Void, Never>?
         @State private var statusBanner: String?
+        /// An exchange promoted to an unsaved dialog script, open in the dialog editor (#324).
+        @State private var dialogDraft: DialogScript?
     #endif
 
     var body: some View {
@@ -87,7 +92,8 @@ struct AdHocExchangeListView: View {
                         AdHocExchangeRow(
                             exchange: exchange, shareTrigger: $shareRequest,
                             filmingBusy: filmingCue.isRunning,
-                            onPlayForFilming: playForFilming)
+                            onPlayForFilming: playForFilming,
+                            onExtractToDialog: extractToDialog)
                     #endif
                 }
             }
@@ -145,6 +151,9 @@ struct AdHocExchangeListView: View {
                 }
             }
             .statusBanner($statusBanner)
+            .navigationDestination(item: $dialogDraft) { draft in
+                DialogScriptEditor(draft: draft)
+            }
             .onDisappear {
                 filmingCue.cancel()
                 playTask?.cancel()
@@ -166,6 +175,24 @@ struct AdHocExchangeListView: View {
                 },
                 action: { replay(exchange) }
             )
+        }
+
+        /// Open the exchange as an unsaved dialog script in the dialog editor (#324). The log
+        /// line records how sentences became turns, so a draft with the wrong speakers or missing
+        /// lines can be traced back to what the server sent.
+        private func extractToDialog(_ exchange: AdHocExchange) {
+            let draft = exchange.dialogScriptDraft()
+            let unattributed = exchange.parts.filter { $0.creatureId == nil }.count
+            let speakers = Set(draft.turns.map(\.creatureId)).count
+            logger.info(
+                "extracting exchange \(exchange.sessionId, privacy: .public) to a dialog: \(exchange.parts.count) sentences -> \(draft.turns.count) turns, \(speakers) speakers, \(exchange.participants.count) participants, \(unattributed) sentences without a speaker, stage \(draft.stageId?.uuidString.lowercased() ?? "none", privacy: .public)"
+            )
+            if exchange.participants.count > 1 && unattributed > 0 {
+                logger.warning(
+                    "exchange \(exchange.sessionId, privacy: .public) has \(exchange.participants.count) participants but \(unattributed) sentences without a speaker; those go to \(exchange.creatureName, privacy: .public)"
+                )
+            }
+            dialogDraft = draft
         }
 
         private func replay(_ exchange: AdHocExchange) {
@@ -207,6 +234,7 @@ private struct AdHocExchangeRow: View {
         /// A filming lead-in is already counting down.
         var filmingBusy = false
         var onPlayForFilming: (AdHocExchange) -> Void = { _ in }
+        var onExtractToDialog: (AdHocExchange) -> Void = { _ in }
     #endif
 
     var body: some View {
@@ -262,6 +290,17 @@ private struct AdHocExchangeRow: View {
                     Label("Play for Filming…", systemImage: "video")
                 }
                 .disabled(!exchange.status.isReplayable || filmingBusy)
+                // Promote the conversation to a regular dialog: tweak the lines, pick the stage,
+                // then voice and render it like any other script. A streaming exchange is still
+                // growing, so wait for it to finish.
+                Button {
+                    onExtractToDialog(exchange)
+                } label: {
+                    Label("Extract to Dialog…", systemImage: "plus.bubble")
+                }
+                // Opening the editor leaves this list, which cancels a filming countdown — so not
+                // while one is running.
+                .disabled(exchange.status == .streaming || !exchange.hasSpokenText || filmingBusy)
                 Divider()
             #endif
             // Audio isn't downloadable until the session finishes — the server

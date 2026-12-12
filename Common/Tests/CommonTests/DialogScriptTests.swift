@@ -178,3 +178,52 @@ struct DialogScriptTurnEqualityTests {
         #expect(canonical == script, "an unedited script must not read as dirty after a save")
     }
 }
+
+@Suite("DialogScript Markdown")
+struct DialogScriptMarkdownTests {
+
+    private let names: [CreatureIdentifier: String] = ["beaky": "Beaky", "mango": "Mango"]
+
+    private func markdown(title: String, notes: String = "", _ turns: [(String, String)]) -> String
+    {
+        DialogScript(
+            id: UUID(), title: title, notes: notes,
+            turns: turns.map { DialogScriptTurn(creatureId: $0.0, text: $0.1) }
+        ).markdown { names[$0] ?? "Unknown" }
+    }
+
+    @Test("title heading, then one bold-speaker paragraph per turn")
+    func formatsScript() {
+        #expect(
+            markdown(
+                title: "UFO sighting", notes: "Draft notes",
+                [("beaky", "[excited] Look up!"), ("mango", "What?")])
+                == "# UFO sighting\n\n**Beaky:** [excited] Look up!\n\n**Mango:** What?\n")
+    }
+
+    @Test("notes are left out")
+    func omitsNotes() {
+        #expect(!markdown(title: "T", notes: "secret", [("beaky", "Hi.")]).contains("secret"))
+    }
+
+    @Test("whitespace inside a turn collapses so it stays one paragraph")
+    func collapsesWhitespace() {
+        #expect(
+            markdown(title: "T", [("beaky", "One.\n\nTwo.  Three.")])
+                == "# T\n\n**Beaky:** One. Two. Three.\n")
+    }
+
+    @Test("unknown creatures, blank turns and an empty title")
+    func edgeCases() {
+        #expect(
+            markdown(title: "  ", [("ghost", "Boo."), ("beaky", "   ")])
+                == "**Unknown:** Boo.\n")
+    }
+
+    @Test("Unicode passes through untouched")
+    func unicode() {
+        #expect(
+            markdown(title: "Café 🐦", [("mango", "Ça va? 🎉")])
+                == "# Café 🐦\n\n**Mango:** Ça va? 🎉\n")
+    }
+}

@@ -18,6 +18,10 @@ struct DialogScriptTable: View {
     @Query(sort: \DialogScriptModel.title, order: .forward)
     private var scripts: [DialogScriptModel]
 
+    /// For speaker names when copying a dialog's text.
+    @Query(sort: \CreatureModel.name, order: .forward)
+    private var creatures: [CreatureModel]
+
     let server = CreatureServerClient.shared
 
     @State private var selection: DialogScriptIdentifier? = nil
@@ -84,6 +88,12 @@ struct DialogScriptTable: View {
             DialogScriptEditor(existing: script.toDTO())
         } label: {
             Label("Edit Dialog", systemImage: "pencil")
+        }
+
+        Button {
+            copyDialogText(script)
+        } label: {
+            Label("Copy Dialog Text to Clipboard", systemImage: "doc.richtext")
         }
 
         Button {
@@ -188,6 +198,16 @@ struct DialogScriptTable: View {
                 )
             }
         }
+    }
+
+    /// The dialog as Markdown (title heading, then "**Speaker:** line" per turn) for pasting into
+    /// a video script.
+    private func copyDialogText(_ script: DialogScriptModel) {
+        let markdown = script.toDTO().markdown { id in
+            creatures.first(where: { $0.id == id })?.name ?? "Unknown"
+        }
+        Pasteboard.copy(markdown)
+        successBanner = "Copied '\(script.title)' as Markdown"
     }
 
     private func performDelete(_ script: DialogScriptModel) {
