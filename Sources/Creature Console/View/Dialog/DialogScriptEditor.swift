@@ -302,7 +302,7 @@ struct DialogScriptEditor: View {
                     TextField("Scene title", text: $script.title)
                         .textFieldStyle(.roundedBorder)
                         .font(.title3)
-                    CharacterCountLabel(count: script.title.count, limit: DialogLimits.maxTitle)
+                    LengthLimitLabel(text: script.title, limit: DialogLimits.maxTitle)
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -318,7 +318,7 @@ struct DialogScriptEditor: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 8).stroke(.quaternary)
                     )
-                CharacterCountLabel(count: script.notes.count, limit: DialogLimits.maxNotes)
+                LengthLimitLabel(text: script.notes, limit: DialogLimits.maxNotes)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -422,35 +422,12 @@ struct DialogScriptEditor: View {
 
     // MARK: - Derived
 
+    /// The size limits are shared with Common (`DialogScript.limitProblem`), which measures text
+    /// in UTF-8 bytes the way the server does. This gates the Save button on every keystroke, so
+    /// it checks the text as typed; `save()` checks again after speech cleanup, which can lengthen
+    /// it (an ellipsis character becomes three dots).
     private var localLimitProblem: String? {
-        localLimitProblem(in: script)
-    }
-
-    private func localLimitProblem(in candidate: DialogScript) -> String? {
-        if candidate.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Title cannot be empty."
-        }
-        if candidate.title.count > DialogLimits.maxTitle {
-            return "Title is too long (max \(DialogLimits.maxTitle) characters)."
-        }
-        if candidate.notes.count > DialogLimits.maxNotes {
-            return "Notes are too long (max \(DialogLimits.maxNotes) characters)."
-        }
-        if candidate.turns.isEmpty {
-            return "Add at least one turn."
-        }
-        if candidate.turns.count > DialogLimits.maxTurns {
-            return "Too many turns (max \(DialogLimits.maxTurns))."
-        }
-        if candidate.turns.contains(where: {
-            $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }) {
-            return "Every turn needs some text."
-        }
-        if candidate.turns.contains(where: { $0.text.count > DialogLimits.maxTurnText }) {
-            return "A turn's text is too long (max \(DialogLimits.maxTurnText) characters)."
-        }
-        return nil
+        script.limitProblem
     }
 
     private var canSave: Bool { localLimitProblem == nil }
@@ -479,7 +456,7 @@ struct DialogScriptEditor: View {
 
     private func save() {
         let sanitized = script.sanitizedForSpeech
-        if let problem = localLimitProblem(in: sanitized) {
+        if let problem = sanitized.limitProblem {
             showError(title: "Cannot Save", message: problem)
             return
         }
@@ -681,7 +658,7 @@ private struct DialogTurnRow: View, @MainActor Equatable {
                     .contentMargins(16, for: .scrollContent)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
 
-                CharacterCountLabel(count: turn.text.count, limit: DialogLimits.maxTurnText)
+                LengthLimitLabel(text: turn.text, limit: DialogLimits.maxTurnText)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -708,13 +685,17 @@ private struct DialogTurnRow: View, @MainActor Equatable {
     }
 }
 
-private struct CharacterCountLabel: View {
-    let count: Int
+/// "used/limit" under a text field, in UTF-8 bytes — the unit the server's limits are in — so an
+/// emoji visibly costs more than a letter and the counter turns red exactly when Save would fail.
+private struct LengthLimitLabel: View {
+    let text: String
     let limit: Int
 
     var body: some View {
-        Text("\(count)/\(limit)")
+        let length = DialogLimits.length(of: text)
+        Text("\(length)/\(limit) bytes")
             .font(.caption2)
-            .foregroundStyle(count > limit ? .red : .secondary)
+            .foregroundStyle(length > limit ? .red : .secondary)
+            .help("Limits count UTF-8 bytes: accented letters and emoji take more than one each.")
     }
 }
