@@ -486,12 +486,13 @@ extension CreatureCLI {
 
         struct Share: AsyncParsableCommand {
             static let configuration = CommandConfiguration(
-                abstract: "Download a shareable Ogg/Opus or MP3 version of a sound file",
+                abstract: "Download a shareable Ogg/Opus, MP3, or mono WAV version of a sound file",
                 discussion:
                     "The server finds the file (permanent store first, then ad-hoc), downmixes "
                     + "multi-channel WAVs to mono, and encodes it — perfect for Telegram and Slack "
                     + "instead of a giant WAV. Ogg/Opus is smaller; MP3 plays everywhere (Slack "
-                    + "inline, browsers, AVFoundation). Use --format to choose."
+                    + "inline, browsers, AVFoundation); WAV is the same mono mix, lossless, for "
+                    + "video editing. Use --format to choose."
             )
 
             @Argument(help: "Name of the sound file to share (e.g. goofy.wav)")
@@ -506,7 +507,7 @@ extension CreatureCLI {
 
             @Option(
                 name: .shortAndLong,
-                help: "Rendition format: ogg or mp3."
+                help: "Rendition format: ogg, mp3, or wav (mono, lossless)."
             )
             var format: SoundRendition = .ogg
 
