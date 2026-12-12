@@ -113,6 +113,42 @@ struct AdHocExchangeTests {
         #expect(exchange.status == .unknown)
     }
 
+    @Test("decodes the stitched exchange animation id when present")
+    func decodesAnimationId() throws {
+        let json = Self.readyJSON.replacingOccurrences(
+            of: "\"parts\": [",
+            with: "\"animation_id\": \"5f0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b\",\n\"parts\": [")
+        let exchange = try JSONDecoder().decode(AdHocExchange.self, from: Data(json.utf8))
+        #expect(exchange.animationId == "5f0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b")
+
+        let decoded = try JSONDecoder().decode(
+            AdHocExchange.self, from: JSONEncoder().encode(exchange))
+        #expect(decoded == exchange)
+    }
+
+    @Test("a missing or empty animation id decodes to nil and isn't encoded")
+    func missingAnimationIdIsNil() throws {
+        let exchange = try JSONDecoder().decode(
+            AdHocExchange.self, from: Data(Self.readyJSON.utf8))
+        #expect(exchange.animationId == nil)
+        let object = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(exchange)) as? [String: Any])
+        #expect(object["animation_id"] == nil)
+
+        let empty = Self.readyJSON.replacingOccurrences(
+            of: "\"parts\": [", with: "\"animation_id\": \"\",\n\"parts\": [")
+        let emptyExchange = try JSONDecoder().decode(AdHocExchange.self, from: Data(empty.utf8))
+        #expect(emptyExchange.animationId == nil)
+    }
+
+    @Test("play request encodes as an empty object")
+    func playRequestEncodesEmpty() throws {
+        let object = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(PlayExchangeRequestDTO()))
+                as? [String: Any])
+        #expect(object.isEmpty)
+    }
+
     @Test("round-trips through encode and decode")
     func roundTrips() throws {
         let original = try JSONDecoder().decode(

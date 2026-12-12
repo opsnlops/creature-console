@@ -52,6 +52,15 @@ struct AdHocExchangeListView: View {
     @State private var errorAlert: ErrorAlert?
     @State private var shareRequest: ExchangeShareRequest? = nil
 
+    #if !os(tvOS)
+        @AppStorage("animationFilmingCountdownSeconds") private var filmingCountdownSeconds: Int = 3
+        @State private var filmingCue = FilmingCue()
+        /// The exchange last played for filming, so the next take is one click ("Film Again").
+        @State private var lastFilmed: AdHocExchange?
+        @State private var playTask: Task<Void, Never>?
+        @State private var statusBanner: String?
+    #endif
+
     var body: some View {
         List {
             if isLoading && exchanges.isEmpty {
@@ -72,7 +81,14 @@ struct AdHocExchangeListView: View {
                         ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
                     }
                 ) { exchange in
-                    AdHocExchangeRow(exchange: exchange, shareTrigger: $shareRequest)
+                    #if os(tvOS)
+                        AdHocExchangeRow(exchange: exchange, shareTrigger: $shareRequest)
+                    #else
+                        AdHocExchangeRow(
+                            exchange: exchange, shareTrigger: $shareRequest,
+                            filmingBusy: filmingCue.isRunning,
+                            onPlayForFilming: playForFilming)
+                    #endif
                 }
             }
         }
@@ -86,13 +102,30 @@ struct AdHocExchangeListView: View {
         #endif
         .navigationTitle("Exchanges")
         .toolbar {
-            Button {
-                Task { await load(force: true) }
-            } label: {
-                Image(systemName: "arrow.clockwise")
+            #if !os(tvOS)
+                if let lastFilmed {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            playForFilming(lastFilmed)
+                        } label: {
+                            Label("Film Again", systemImage: "video.badge.checkmark")
+                        }
+                        .disabled(filmingCue.isRunning)
+                        .help(
+                            "Play \(lastFilmed.displayName)'s exchange for filming again: countdown, clap, then the birds"
+                        )
+                    }
+                }
+            #endif
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await load(force: true) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(isLoading)
+                .help("Refresh the exchange list")
             }
-            .disabled(isLoading)
-            .help("Refresh the exchange list")
         }
         .refreshable {
             await load(force: true)
@@ -104,7 +137,53 @@ struct AdHocExchangeListView: View {
             Task { await load(force: true) }
         }
         .errorAlert($errorAlert)
+        #if !os(tvOS)
+            .overlay {
+                if let phase = filmingCue.phase {
+                    FilmingCountdownOverlay(phase: phase, onCancel: filmingCue.cancel)
+                    .transition(.opacity)
+                }
+            }
+            .statusBanner($statusBanner)
+            .onDisappear {
+                filmingCue.cancel()
+                playTask?.cancel()
+            }
+        #endif
     }
+
+    #if !os(tvOS)
+        /// Film an exchange: countdown, clap, then the server replays the whole exchange on the
+        /// timeline of its stitched WAV — the WAV this list downloads — so every take lines up
+        /// with that one audio track in Final Cut Pro (creature-console#322).
+        private func playForFilming(_ exchange: AdHocExchange) {
+            lastFilmed = exchange
+            filmingCue.start(
+                countdownSeconds: filmingCountdownSeconds,
+                onCueFailure: { message in
+                    errorAlert = ErrorAlert(
+                        title: "Unable to Play Alignment Sound", message: message)
+                },
+                action: { replay(exchange) }
+            )
+        }
+
+        private func replay(_ exchange: AdHocExchange) {
+            playTask?.cancel()
+            playTask = Task {
+                let result = await server.playExchange(sessionId: exchange.sessionId)
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .success(let message):
+                    statusBanner = message
+                case .failure(let error):
+                    errorAlert = ErrorAlert(
+                        title: "Unable to Replay Exchange",
+                        message: ServerError.detailedMessage(from: error))
+                }
+            }
+        }
+    #endif
 
     private func load(force: Bool = false) async {
         if isLoading && !force { return }
@@ -124,11 +203,16 @@ struct AdHocExchangeListView: View {
 private struct AdHocExchangeRow: View {
     let exchange: AdHocExchange
     @Binding var shareTrigger: ExchangeShareRequest?
+    #if !os(tvOS)
+        /// A filming lead-in is already counting down.
+        var filmingBusy = false
+        var onPlayForFilming: (AdHocExchange) -> Void = { _ in }
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(exchange.creatureName.isEmpty ? "Unknown Creature" : exchange.creatureName)
+                Text(exchange.displayName)
                     .font(.headline)
                 Label(exchange.status.displayName, systemImage: exchange.status.symbolName)
                     .labelStyle(.titleAndIcon)
@@ -169,6 +253,17 @@ private struct AdHocExchangeRow: View {
         }
         .padding(.vertical, 6)
         .contextMenu {
+            #if !os(tvOS)
+                // Streaming exchanges aren't finished yet, and failed ones rendered nothing —
+                // the server refuses both, so don't offer them.
+                Button {
+                    onPlayForFilming(exchange)
+                } label: {
+                    Label("Play for Filming…", systemImage: "video")
+                }
+                .disabled(!exchange.status.isReplayable || filmingBusy)
+                Divider()
+            #endif
             // Audio isn't downloadable until the session finishes — the server
             // answers 409 while it's still streaming. `partial` is fine: whatever
             // sentences rendered are in the stitched file.
@@ -204,7 +299,22 @@ private struct AdHocExchangeRow: View {
     }
 }
 
+extension AdHocExchange {
+    /// Who's talking, for headings and help text.
+    fileprivate var displayName: String {
+        creatureName.isEmpty ? "Unknown Creature" : creatureName
+    }
+}
+
 extension ExchangeStatus {
+    /// Finished with something rendered — the server can replay it.
+    fileprivate var isReplayable: Bool {
+        switch self {
+        case .ready, .partial, .unknown: true
+        case .streaming, .failed: false
+        }
+    }
+
     fileprivate var symbolName: String {
         switch self {
         case .streaming: "dot.radiowaves.left.and.right"

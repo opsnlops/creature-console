@@ -17,10 +17,12 @@ struct ExchangesCommandTests {
         private(set) var listCallCount = 0
         private(set) var fetchRequests: [String] = []
         private(set) var downloadCalls: [DownloadCall] = []
+        private(set) var playCalls: [String] = []
 
         var listResult: Result<[AdHocExchange], ServerError>
         var fetchResult: Result<AdHocExchange, ServerError>
         var downloadResult: Result<CreatureServerClient.ShareableSound, ServerError>
+        var playResult: Result<String, ServerError>
 
         init(
             listResult: Result<[AdHocExchange], ServerError> = .success([]),
@@ -29,11 +31,24 @@ struct ExchangesCommandTests {
             downloadResult: Result<CreatureServerClient.ShareableSound, ServerError> = .success(
                 CreatureServerClient.ShareableSound(
                     data: Data("mp3-bytes".utf8),
-                    suggestedFilename: "Beaky - 2026-08-20 - hello.mp3"))
+                    suggestedFilename: "Beaky - 2026-08-20 - hello.mp3")),
+            playResult: Result<String, ServerError> = .success("Replaying exchange")
         ) {
             self.listResult = listResult
             self.fetchResult = fetchResult
             self.downloadResult = downloadResult
+            self.playResult = playResult
+        }
+
+        func playExchange(sessionId: String) async -> Result<
+            String, ServerError
+        > {
+            playCalls.append(sessionId)
+            return playResult
+        }
+
+        func recordedPlayCalls() async -> [String] {
+            playCalls
         }
 
         func listAdHocExchanges() async -> Result<[AdHocExchange], ServerError> {
@@ -110,6 +125,49 @@ struct ExchangesCommandTests {
         command.format = format
         command.globalOptions = GlobalOptions()
         return command
+    }
+
+    private func makePlayCommand(sessionId: String) -> CreatureCLI.Exchanges.Play {
+        var command = CreatureCLI.Exchanges.Play()
+        command.sessionId = sessionId
+        command.globalOptions = GlobalOptions()
+        return command
+    }
+
+    @Test("play passes the session id through")
+    func playPassesSessionId() async throws {
+        let stub = StubExchangeServer()
+        await CreatureCLI.Exchanges.useServerFactory { _ in stub }
+
+        try await makePlayCommand(sessionId: "session-7").run()
+
+        let calls = await stub.recordedPlayCalls()
+        #expect(calls == ["session-7"])
+
+        await CreatureCLI.Exchanges.resetServerFactory()
+    }
+
+    @Test("play failure exits non-zero")
+    func playFailureExits() async throws {
+        let stub = StubExchangeServer(
+            playResult: .failure(.conflict("Exchange is still streaming")))
+        await CreatureCLI.Exchanges.useServerFactory { _ in stub }
+
+        let thrown = await #expect(throws: ExitCode.self) {
+            try await makePlayCommand(sessionId: "session-1").run()
+        }
+        #expect(thrown == .failure)
+
+        await CreatureCLI.Exchanges.resetServerFactory()
+    }
+
+    @Test("play takes just a session id")
+    func playParsesSessionId() throws {
+        let parsed = try CreatureCLI.Exchanges.Play.parse(["session-1"])
+        #expect(parsed.sessionId == "session-1")
+        #expect(throws: (any Error).self) {
+            try CreatureCLI.Exchanges.Play.parse(["session-1", "--no-resume-playlist"])
+        }
     }
 
     private func makeScratchDirectory() throws -> URL {
