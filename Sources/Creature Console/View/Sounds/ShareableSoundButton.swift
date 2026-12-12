@@ -35,21 +35,34 @@ import UniformTypeIdentifiers
     struct ExportableAudioFile: Transferable {
         let fileURL: URL
         let contentType: UTType
+        /// The name the saved file gets. Never empty: see `transferRepresentation`.
+        let filename: String
 
+        /// One file representation per audio type we save. Each one **must** carry a
+        /// `suggestedFileName`. When Export is clicked, SwiftUI copies that optional onto an
+        /// `NSFileWrapper`'s `preferredFilename`, nil included, and Foundation throws
+        /// "preferredFilename cannot be empty". The console crashed on every save that way
+        /// in 2.59.0 (#320).
         static var transferRepresentation: some TransferRepresentation {
-            FileRepresentation(exportedContentType: .wav) { SentTransferredFile($0.fileURL) }
-                .exportingCondition { $0.contentType == .wav }
-            FileRepresentation(exportedContentType: .mp3) { SentTransferredFile($0.fileURL) }
-                .exportingCondition { $0.contentType == .mp3 }
-            FileRepresentation(exportedContentType: .oggAudio) {
-                SentTransferredFile($0.fileURL)
-            }
-            .exportingCondition { $0.contentType == .oggAudio }
+            fileRepresentation(for: .wav)
+            fileRepresentation(for: .mp3)
+            fileRepresentation(for: .oggAudio)
+        }
+
+        private static func fileRepresentation(for type: UTType)
+            -> some TransferRepresentation<Self>
+        {
+            FileRepresentation(exportedContentType: type) { SentTransferredFile($0.fileURL) }
+                .suggestedFileName { $0.filename }
+                .exportingCondition { $0.contentType == type }
         }
 
         /// Puts a download in a temporary file of its own, named with the content type's
         /// extension. An on-disk download is renamed in place (same volume, so no copy).
-        static func make(from payload: ShareableAudioPayload, contentType: UTType) throws -> Self {
+        /// `filename` names the saved file; a blank one falls back to `audio.<ext>`.
+        static func make(
+            from payload: ShareableAudioPayload, contentType: UTType, filename: String
+        ) throws -> Self {
             let fileExtension = contentType.preferredFilenameExtension ?? "audio"
             let destination = FileManager.default.temporaryDirectory
                 .appendingPathComponent("creature-audio-export-\(UUID().uuidString)")
@@ -60,7 +73,15 @@ import UniformTypeIdentifiers
             case .onDisk(let file):
                 try FileManager.default.moveItem(at: file.fileURL, to: destination)
             }
-            return Self(fileURL: destination, contentType: contentType)
+            return Self(
+                fileURL: destination, contentType: contentType,
+                filename: exportName(filename, fileExtension: fileExtension))
+        }
+
+        /// A usable save name: the requested one trimmed, or `audio.<ext>` when that is blank.
+        static func exportName(_ requested: String, fileExtension: String) -> String {
+            let trimmed = requested.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "audio.\(fileExtension)" : trimmed
         }
     }
 
@@ -83,7 +104,6 @@ import UniformTypeIdentifiers
 
         @State private var downloadTask: Task<Void, Never>? = nil
         @State private var exportFile: ExportableAudioFile? = nil
-        @State private var exportFilename = "sound"
         @State private var showExporter = false
         @State private var errorAlert: ErrorAlert?
 
@@ -97,7 +117,7 @@ import UniformTypeIdentifiers
                     isPresented: $showExporter,
                     item: exportFile,
                     contentTypes: exportFile.map { [$0.contentType] } ?? [],
-                    defaultFilename: exportFilename
+                    defaultFilename: exportFile?.filename
                 ) { result in
                     switch result {
                     case .success(let url):
@@ -138,11 +158,10 @@ import UniformTypeIdentifiers
                 switch result {
                 case .success(let payload):
                     do {
-                        let file = try ExportableAudioFile.make(
-                            from: payload, contentType: audioRequest.contentType)
-                        exportFile = file
-                        exportFilename =
-                            audioRequest.preferredFilename ?? payload.suggestedFilename
+                        exportFile = try ExportableAudioFile.make(
+                            from: payload, contentType: audioRequest.contentType,
+                            filename: audioRequest.preferredFilename
+                                ?? payload.suggestedFilename)
                         showExporter = true
                     } catch {
                         if case .onDisk(let downloaded) = payload {

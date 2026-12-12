@@ -267,6 +267,7 @@
 		9DE68FE4120C11C5EC98D74C /* LiveControlPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1472AC15EED0E3FF7D3FD43 /* LiveControlPanel.swift */; };
 		A0D100000000000000000001 /* YbridOpus in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = A0D100000000000000000004 /* YbridOpus */; };
 		A0D100000000000000000006 /* SpatialPCMQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D100000000000000000005 /* SpatialPCMQueueTests.swift */; };
+		A0D10000000000000000F002 /* ExportableAudioFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F001 /* ExportableAudioFileTests.swift */; };
 		A93D4886BE8CC2A68D8DA3E4 /* DialogScriptModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39C645F79C1B9173BAF5DD6F /* DialogScriptModel.swift */; };
 		AA0100000000000000000B01 /* StageModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100000000000000000A01 /* StageModel.swift */; };
 		AA0100000000000000000B02 /* StageImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100000000000000000A02 /* StageImporter.swift */; };
@@ -625,6 +626,7 @@
 		8DFE236913DA409FB1992756 /* DebugSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSettings.swift; sourceTree = "<group>"; };
 		9B114574B9AE13711DA368FE /* StoryboardPerformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardPerformView.swift; path = "Sources/Creature Console/View/Storyboard/StoryboardPerformView.swift"; sourceTree = SOURCE_ROOT; };
 		A0D100000000000000000005 /* SpatialPCMQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialPCMQueueTests.swift; sourceTree = "<group>"; };
+		A0D10000000000000000F001 /* ExportableAudioFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportableAudioFileTests.swift; sourceTree = "<group>"; };
 		A7583072103539A48354EC0F /* MusicLibraryPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MusicLibraryPickerSheet.swift; path = "Sources/Creature Console/View/Music/MusicLibraryPickerSheet.swift"; sourceTree = SOURCE_ROOT; };
 		A973B4D66B92EEC8119BCD78 /* MusicWaveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MusicWaveform.swift; path = "Sources/Creature Console/View/Music/MusicWaveform.swift"; sourceTree = SOURCE_ROOT; };
 		AA0100000000000000000A01 /* StageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StageModel.swift; path = "Sources/Creature Console/Model/Stage/StageModel.swift"; sourceTree = SOURCE_ROOT; };
@@ -1193,6 +1195,7 @@
 			isa = PBXGroup;
 			children = (
 				A0D100000000000000000005 /* SpatialPCMQueueTests.swift */,
+				A0D10000000000000000F001 /* ExportableAudioFileTests.swift */,
 				118331922C005A5B0017DC2A /* Creature Console */,
 				1183318A2C0056DB0017DC2A /* Common */,
 			);
@@ -2597,6 +2600,7 @@
 			isa = PBXSourcesBuildPhase;
 			files = (
 				A0D100000000000000000006 /* SpatialPCMQueueTests.swift in Sources */,
+				A0D10000000000000000F002 /* ExportableAudioFileTests.swift in Sources */,
 				114B7E6F2E90D57300F5D1EC /* AnimationMetadataImporterTests.swift in Sources */,
 				114B7E662E90D16F00F5D1EC /* PlaylistModelTests.swift in Sources */,
 				114B7E6B2E90D1B700F5D1EC /* ServerLogModelTests.swift in Sources */,
@@ -2973,7 +2977,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.59.0;
+				MARKETING_VERSION = 2.59.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-Console";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
@@ -3028,7 +3032,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.59.0;
+				MARKETING_VERSION = 2.59.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-Console";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
