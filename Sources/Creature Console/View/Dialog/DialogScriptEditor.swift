@@ -61,11 +61,18 @@ struct DialogScriptEditor: View {
     private let server = CreatureServerClient.shared
 
     init(createNew: Bool) {
-        let template = DialogScript.newEmpty()
-        self.mode = .standalone
+        self.init(draft: .newEmpty())
         _createNew = State(initialValue: createNew)
-        _original = State(initialValue: template)
-        _script = State(initialValue: template)
+    }
+
+    /// Opens an unsaved, pre-filled script — e.g. one extracted from a Creature World exchange
+    /// (#324). It behaves exactly like Create New: the first save creates it on the server.
+    init(draft: DialogScript) {
+        let sanitized = draft.sanitizedForSpeech
+        self.mode = .standalone
+        _createNew = State(initialValue: true)
+        _original = State(initialValue: sanitized)
+        _script = State(initialValue: sanitized)
     }
 
     init(existing: DialogScript, mode: Mode = .standalone) {
@@ -489,6 +496,9 @@ struct DialogScriptEditor: View {
             switch validationResult {
             case .success(let validation):
                 guard validation.valid else {
+                    logger.warning(
+                        "dialog validation rejected: \(validation.errorMessages.joined(separator: "; "), privacy: .public)"
+                    )
                     await MainActor.run {
                         isSaving = false
                         let message =
@@ -500,6 +510,9 @@ struct DialogScriptEditor: View {
                     return
                 }
             case .failure(let error):
+                logger.error(
+                    "dialog validation failed: \(ServerError.detailedMessage(from: error), privacy: .public)"
+                )
                 await MainActor.run {
                     isSaving = false
                     showError(
@@ -520,7 +533,9 @@ struct DialogScriptEditor: View {
                 isSaving = false
                 switch result {
                 case .success(let saved):
-                    logger.info("saved dialog script \(saved.id)")
+                    logger.info(
+                        "\(isCreating ? "created" : "updated", privacy: .public) dialog script \(saved.id.uuidString.lowercased(), privacy: .public) (\(saved.turns.count) turns)"
+                    )
                     // Keep a newer local edit if the author continued typing while the request
                     // was in flight. The server response still becomes the saved baseline and
                     // supplies the canonical id/timestamps/server-managed music field.
@@ -542,8 +557,9 @@ struct DialogScriptEditor: View {
                     }
                     persistLocalScript(saved)
                 case .failure(let error):
-                    showError(
-                        title: "Save Failed", message: ServerError.detailedMessage(from: error))
+                    let detailed = ServerError.detailedMessage(from: error)
+                    logger.error("dialog save failed: \(detailed, privacy: .public)")
+                    showError(title: "Save Failed", message: detailed)
                 }
             }
         }
