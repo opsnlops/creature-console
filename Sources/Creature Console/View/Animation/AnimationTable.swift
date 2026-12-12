@@ -1,4 +1,3 @@
-import AVFoundation
 import Common
 import Foundation
 import OSLog
@@ -61,9 +60,7 @@ struct AnimationTable: View {
     @State private var renameOriginalTitle: String = ""
     @State private var renameAnimationTask: Task<Void, Never>? = nil
     @State private var isRenamingAnimation = false
-    @State private var filmingPhase: FilmingPhase? = nil
-    @State private var filmingFlowTask: Task<Void, Never>? = nil
-    @State private var alignmentSoundDurationCache: TimeInterval? = nil
+    @State private var filmingCue = FilmingCue()
 
     /// Transient confirmation for successful actions (scheduling, rename, delete, lip sync).
     /// The server returns a detailed message ("Animation scheduled from frame X to Y") —
@@ -139,7 +136,7 @@ struct AnimationTable: View {
                         } label: {
                             Label("Play Animation for Filming", systemImage: "video")
                         }
-                        .disabled(!hasSelection || filmingPhase != nil || filmingFlowTask != nil)
+                        .disabled(!hasSelection || filmingCue.isRunning)
 
                         Button {
                             interruptWithAnimation(animationId: targetId)
@@ -346,7 +343,7 @@ struct AnimationTable: View {
                 generateLipSyncTask = nil
                 deleteAnimationTask = nil
                 renameAnimationTask = nil
-                filmingFlowTask?.cancel()
+                filmingCue.cancel()
                 activeAnimationLipSyncJob = nil
                 generatingLipSyncForAnimation = nil
                 isDeletingAnimation = false
@@ -360,8 +357,8 @@ struct AnimationTable: View {
             }
             .errorAlert($errorAlert, dismissLabel: "Fiiiiiine")
             .overlay {
-                if let phase = filmingPhase {
-                    FilmingCountdownOverlay(phase: phase, onCancel: cancelFilmingFlow)
+                if let phase = filmingCue.phase {
+                    FilmingCountdownOverlay(phase: phase, onCancel: filmingCue.cancel)
                         .transition(.opacity)
                 }
             }
@@ -841,13 +838,13 @@ struct AnimationTable: View {
         }
 
         logger.debug("Starting filming countdown flow for animation \(animationId)")
-        filmingFlowTask?.cancel()
-
-        let countdownSeconds = max(0, filmingCountdownSeconds)
-        filmingFlowTask = Task {
-            await performFilmingCountdownFlow(
-                animationId: animationId, countdownSeconds: countdownSeconds)
-        }
+        filmingCue.start(
+            countdownSeconds: filmingCountdownSeconds,
+            onCueFailure: { message in
+                errorAlert = ErrorAlert(title: "Unable to Play Alignment Sound", message: message)
+            },
+            action: { scheduleAnimationPlayback(animationId: animationId) }
+        )
     }
 
     /// The animation's referenced-but-missing sound file, or `nil` when it's fine. An empty
@@ -866,135 +863,6 @@ struct AnimationTable: View {
         guard !basename.isEmpty, !known.contains(basename) else { return nil }
         return animation.soundFile
     }
-
-    @MainActor
-    private func presentAudioPlaybackError(_ error: AudioError) {
-        errorAlert = ErrorAlert(
-            title: "Unable to Play Alignment Sound", message: audioErrorMessage(for: error))
-    }
-
-    private func audioErrorMessage(for error: AudioError) -> String {
-        switch error {
-        case .fileNotFound(let message),
-            .noAccess(let message),
-            .systemError(let message),
-            .failedToLoad(let message):
-            return message
-        }
-    }
-
-    @MainActor
-    private func loadAlignmentSoundDuration() async -> TimeInterval? {
-        if let cached = alignmentSoundDurationCache {
-            return cached
-        }
-
-        guard
-            let url = Bundle.main.url(
-                forResource: "animationAlignmentSound", withExtension: "flac")
-        else {
-            logger.warning("Alignment sound asset not found in bundle")
-            return nil
-        }
-
-        let asset = AVURLAsset(url: url)
-        do {
-            let duration = try await asset.load(.duration)
-            let seconds = CMTimeGetSeconds(duration)
-            guard seconds.isFinite, seconds > 0 else {
-                logger.warning("Alignment sound duration is not usable: \(seconds)")
-                return nil
-            }
-
-            alignmentSoundDurationCache = seconds
-            return seconds
-        } catch {
-            logger.warning("Failed to load alignment sound duration: \(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    @MainActor
-    private func cancelFilmingFlow() {
-        guard filmingPhase != nil || filmingFlowTask != nil else { return }
-        logger.debug("Cancelling filming countdown flow")
-        filmingFlowTask?.cancel()
-        filmingFlowTask = nil
-        withAnimation(.easeInOut(duration: 0.2)) {
-            filmingPhase = nil
-        }
-        Task {
-            await AppState.shared.setCurrentActivity(.idle)
-        }
-    }
-
-    @MainActor
-    private func performFilmingCountdownFlow(
-        animationId: AnimationIdentifier, countdownSeconds: Int
-    ) async {
-        await AppState.shared.setCurrentActivity(.countingDownForFilming)
-        defer {
-            Task { await AppState.shared.setCurrentActivity(.idle) }
-            withAnimation(.easeInOut(duration: 0.2)) {
-                filmingPhase = nil
-            }
-            filmingFlowTask = nil
-        }
-
-        do {
-            if countdownSeconds > 0 {
-                for remaining in stride(from: countdownSeconds, through: 1, by: -1) {
-                    try Task.checkCancellation()
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        filmingPhase = .countdown(secondsRemaining: remaining)
-                    }
-                    try await Task.sleep(nanoseconds: 1_000_000_000)
-                }
-            } else {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    filmingPhase = .countdown(secondsRemaining: 0)
-                }
-                try await Task.sleep(nanoseconds: 300_000_000)
-            }
-
-            try Task.checkCancellation()
-            withAnimation(.easeInOut(duration: 0.2)) {
-                filmingPhase = .playingCue
-            }
-
-            let cueDuration = await loadAlignmentSoundDuration() ?? 2.0
-            let audioResult = AudioManager.shared.playBundledSound(
-                name: "animationAlignmentSound", extension: "flac")
-
-            switch audioResult {
-            case .success:
-                break
-            case .failure(let audioError):
-                logger.warning(
-                    "Alignment sound playback failed: \(audioErrorMessage(for: audioError))")
-                presentAudioPlaybackError(audioError)
-                return
-            }
-
-            let waitNanoseconds = UInt64(max(cueDuration, 0.0) * 1_000_000_000)
-            if waitNanoseconds > 0 {
-                try await Task.sleep(nanoseconds: waitNanoseconds)
-            }
-
-            try Task.checkCancellation()
-            withAnimation(.easeInOut(duration: 0.2)) {
-                filmingPhase = nil
-            }
-            scheduleAnimationPlayback(animationId: animationId)
-        } catch is CancellationError {
-            logger.debug("Filming countdown cancelled")
-        } catch {
-            logger.error("Filming countdown flow failed: \(error.localizedDescription)")
-            presentAudioPlaybackError(
-                .systemError("Filming countdown failed: \(error.localizedDescription)"))
-        }
-    }
-
 
     func interruptWithAnimation(animationId: AnimationIdentifier?) {
         guard let animationId = animationId else {

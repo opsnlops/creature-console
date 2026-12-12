@@ -89,4 +89,32 @@ extension CreatureServerClient {
         }
     }
 
+    /**
+     Replay a whole exchange on the creatures that took part in it.
+
+     The server plays the exchange's stitched animation — every sentence
+     back-to-back, cut against the stitched WAV's samples — so footage of a
+     replay lines up with `audio.wav` exactly. That's what filming an exchange
+     from several angles relies on (creature-console#322). The server picks the
+     universe from the creatures and builds the stitched animation on demand for
+     records that predate it. Like ad-hoc play, it only takes over idle
+     creatures: `409` while the exchange is still streaming or a creature is
+     busy (a playlist included), `410` once the ad-hoc TTL has expired it. The
+     server's message is returned as-is either way.
+     */
+    public func playExchange(sessionId: String) async -> Result<String, ServerError> {
+
+        logger.debug("attempting to replay exchange \(sessionId)")
+
+        guard let encodedId = urlEncode(sessionId) else {
+            return .failure(.serverError("unable to make base URL"))
+        }
+
+        return await sendData(
+            path: "/animation/ad-hoc-stream/exchange/" + encodedId + "/play", method: "POST",
+            body: PlayExchangeRequestDTO(), returnType: StatusDTO.self
+        )
+        .map { $0.message }
+    }
+
 }

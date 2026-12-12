@@ -20,11 +20,17 @@ protocol ExchangeAudioDownloading: Sendable {
     >
 }
 
+protocol ExchangePlaying: Sendable {
+    func playExchange(sessionId: String) async -> Result<String, ServerError>
+}
+
 typealias ExchangeCommandClient = ExchangeListing & ExchangeFetching & ExchangeAudioDownloading
+    & ExchangePlaying
 
 extension CreatureServerClient: ExchangeListing {}
 extension CreatureServerClient: ExchangeFetching {}
 extension CreatureServerClient: ExchangeAudioDownloading {}
+extension CreatureServerClient: ExchangePlaying {}
 
 /// `ExchangeAudioFormat` lives in Common; make it usable as a `--format` value here.
 extension ExchangeAudioFormat: ExpressibleByArgument {}
@@ -59,8 +65,9 @@ extension CreatureCLI {
             discussion:
                 "An exchange is one streaming ad-hoc session — everything a creature said in one "
                 + "creature-agent-driven conversation turn, stitched by the server into a single "
-                + "fully-tagged file. Exchanges share the ad-hoc TTL, so the list is naturally recent.",
-            subcommands: [List.self, Show.self, Download.self]
+                + "fully-tagged file. Exchanges share the ad-hoc TTL, so the list is naturally recent. "
+                + "'play' replays a whole exchange on the creatures, on the stitched WAV's timeline.",
+            subcommands: [List.self, Show.self, Download.self, Play.self]
         )
 
         @OptionGroup()
@@ -190,6 +197,9 @@ extension CreatureCLI {
                         print("Duration:   \(formattedDuration(exchange.durationMs))")
                         print("Created:    \(formattedDate(exchange.createdAt))")
                         print("Finished:   \(formattedDate(exchange.finishedAt))")
+                        if let animationId = exchange.animationId {
+                            print("Animation:  \(animationId)")
+                        }
 
                         if !exchange.transcript.isEmpty {
                             print("\nTranscript:\n")
@@ -223,6 +233,38 @@ extension CreatureCLI {
                     case .failure(let error):
                         throw failWithMessage(
                             "Error fetching exchange \(sessionId): \(ServerError.detailedMessage(from: error))"
+                        )
+                    }
+                }
+            }
+        }
+
+        struct Play: AsyncParsableCommand {
+            static let configuration = CommandConfiguration(
+                abstract: "Replay a whole exchange on the creatures",
+                discussion:
+                    "Plays every sentence back-to-back on the timeline of the exchange's stitched "
+                    + "WAV, so footage of the replay lines up with 'exchanges download --format wav'. "
+                    + "The server picks the universe from the creatures that took part, and only takes "
+                    + "over idle creatures: a running playlist makes it refuse rather than interrupt."
+            )
+
+            @Argument(help: "The session id reported by 'exchanges list'")
+            var sessionId: String
+
+            @OptionGroup()
+            var globalOptions: GlobalOptions
+
+            func run() async throws {
+                try await tracedRun("exchanges.play", config: globalOptions) {
+                    let server = await Exchanges.makeServer(for: globalOptions)
+
+                    switch await server.playExchange(sessionId: sessionId) {
+                    case .success(let message):
+                        print(message)
+                    case .failure(let error):
+                        throw failWithMessage(
+                            "Unable to replay exchange \(sessionId): \(ServerError.detailedMessage(from: error))"
                         )
                     }
                 }

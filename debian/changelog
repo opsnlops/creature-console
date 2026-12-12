@@ -1,3 +1,17 @@
+creature-cli (2.112.0+world0.76.2+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
+
+  * creature-cli: `exchanges play <session-id>` replays a whole streamed
+    exchange on the creatures, on the timeline of its stitched WAV, for
+    filming (#322). `exchanges show` prints the exchange's stitched
+    animation id when the server reports one. Needs creature-server
+    3.54.0 (POST /api/v1/animation/ad-hoc-stream/exchange/{id}/play,
+    creature-server#289).
+  * creature-cli, creature-agent, creature-mqtt: rebuilt against the
+    updated Common client (optional `animation_id` on exchanges); no
+    behaviour change.
+
+ -- April White <april@creature.engineering>  Sat, 12 Dec 2026 12:00:00 -0800
+
 creature-cli (2.111.0+world0.76.2+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
 
   * creature-cli: `sounds share --format wav` downloads a sound's mono WAV,

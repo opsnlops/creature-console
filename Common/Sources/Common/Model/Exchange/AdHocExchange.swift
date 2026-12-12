@@ -60,6 +60,12 @@ public struct AdHocExchange: Codable, Equatable, Sendable, Identifiable {
     public let createdAt: Date?
     public let finishedAt: Date?
     public let parts: [AdHocExchangePart]
+    /// The whole exchange as one multi-track ad-hoc animation whose sound is the
+    /// stitched WAV, so replaying it lines the creatures up with that WAV exactly
+    /// (creature-console#322). `nil` while streaming, on records written before the
+    /// server saved it, and once the ad-hoc TTL has expired it. The replay route
+    /// builds it on demand when it's missing, so `nil` doesn't mean "can't replay".
+    public let animationId: AnimationIdentifier?
 
     public var id: String { sessionId }
 
@@ -74,6 +80,7 @@ public struct AdHocExchange: Codable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case finishedAt = "finished_at"
         case parts
+        case animationId = "animation_id"
     }
 
     public init(
@@ -86,7 +93,8 @@ public struct AdHocExchange: Codable, Equatable, Sendable, Identifiable {
         durationMs: UInt64,
         createdAt: Date?,
         finishedAt: Date?,
-        parts: [AdHocExchangePart]
+        parts: [AdHocExchangePart],
+        animationId: AnimationIdentifier? = nil
     ) {
         self.sessionId = sessionId
         self.creatureId = creatureId
@@ -98,6 +106,7 @@ public struct AdHocExchange: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.finishedAt = finishedAt
         self.parts = parts
+        self.animationId = animationId
     }
 
     public init(from decoder: Decoder) throws {
@@ -114,6 +123,8 @@ public struct AdHocExchange: Codable, Equatable, Sendable, Identifiable {
         finishedAt = try container.decodeIfPresent(String.self, forKey: .finishedAt)
             .flatMap(AdHocExchange.parse)
         parts = try container.decodeIfPresent([AdHocExchangePart].self, forKey: .parts) ?? []
+        animationId = try container.decodeIfPresent(AnimationIdentifier.self, forKey: .animationId)
+            .flatMap { $0.isEmpty ? nil : $0 }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -132,6 +143,7 @@ public struct AdHocExchange: Codable, Equatable, Sendable, Identifiable {
             try container.encode(AdHocExchange.format(finishedAt), forKey: .finishedAt)
         }
         try container.encode(parts, forKey: .parts)
+        try container.encodeIfPresent(animationId, forKey: .animationId)
     }
 
     /// The server emits whole-second ISO8601 (`2026-08-20T14:30:12Z`), but other
