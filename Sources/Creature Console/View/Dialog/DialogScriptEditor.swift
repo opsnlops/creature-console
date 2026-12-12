@@ -260,6 +260,16 @@ struct DialogScriptEditor: View {
                 }
                 .disabled(isSaving || !canSave)
             }
+            ToolbarItem(placement: .secondaryAction) {
+                // Copies what's on screen, saved or not — it's for pasting into a video script.
+                Button {
+                    Pasteboard.copy(script.markdown(creatureName: creatureName(for:)))
+                    savedBanner = "Copied as Markdown"
+                } label: {
+                    Label("Copy Dialog Text to Clipboard", systemImage: "doc.richtext")
+                }
+                .disabled(script.turns.isEmpty)
+            }
             if !createNew {
                 ToolbarItem(placement: .secondaryAction) {
                     Button(role: .destructive, action: deleteScript) {
