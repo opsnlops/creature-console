@@ -33,9 +33,10 @@ struct ExchangeShareRequest: Equatable, Sendable {
         }
 
         func download(using server: CreatureServerClient) async -> Result<
-            CreatureServerClient.ShareableSound, ServerError
+            ShareableAudioPayload, ServerError
         > {
             await server.downloadExchangeAudio(sessionId: sessionId, format: format)
+                .map(ShareableAudioPayload.inMemory)
         }
     }
 #else

@@ -231,6 +231,39 @@ extension CreatureServerClient {
         }
     }
 
+    /// A stored sound's original file, downloaded byte for byte to a temporary file.
+    public struct DownloadedSoundFile: Sendable {
+        /// A temporary file the caller owns: move it somewhere permanent or delete it.
+        public let fileURL: URL
+        public let suggestedFilename: String
+    }
+
+    /**
+     Download a stored sound's original file — for an animation, the full 17-channel WAV — exactly
+     as the server stores it (`GET /sound/{basename}`).
+
+     These files can be hundreds of MB, so the body streams to a temporary file rather than into
+     memory. The caller owns `fileURL` and must move or delete it.
+     */
+    public func downloadSoundFile(fileName: String) async
+        -> Result<DownloadedSoundFile, ServerError>
+    {
+
+        logger.debug("attempting to download the original sound file \(fileName)")
+
+        let name = soundBasename(fileName)
+        guard let encodedName = urlEncode(name) else {
+            return .failure(.serverError("unable to make base URL"))
+        }
+
+        return await downloadFileResponse(path: "/sound/" + encodedName).map { response in
+            DownloadedSoundFile(
+                fileURL: response.fileURL,
+                suggestedFilename: parseFilenameFromContentDisposition(
+                    response.contentDisposition) ?? name)
+        }
+    }
+
     /// A downloaded shareable rendition of a sound, ready to write to disk.
     public struct ShareableSound: Sendable {
         public let data: Data
@@ -241,8 +274,8 @@ extension CreatureServerClient {
      Download a downmixed rendition of a stored sound, ready to write to disk.
 
      The server looks in the permanent sound store first, then the ad-hoc store, downmixes
-     multi-channel WAVs to mono, and encodes to the requested `SoundRendition` (MP3 for the GUI,
-     Ogg/Opus for the CLI). One method, format as a parameter.
+     multi-channel WAVs to mono, and encodes to the requested `SoundRendition` (MP3 for sharing,
+     a mono WAV for video editing, Ogg/Opus for the CLI). One method, format as a parameter.
      */
     public func downloadSoundRendition(fileName: String, as rendition: SoundRendition) async
         -> Result<ShareableSound, ServerError>

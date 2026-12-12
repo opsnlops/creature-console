@@ -10,6 +10,9 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
 
     public static let shared = CreatureServerClient()
     typealias HTTPDataLoader = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// Streams a response body to a file instead of memory. The returned file belongs to the
+    /// caller, which must move or delete it.
+    typealias HTTPFileLoader = @Sendable (URLRequest) async throws -> (URL, URLResponse)
 
     struct HTTPResponseData: Sendable {
         let data: Data
@@ -17,6 +20,12 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         let contentDisposition: String?
         let responseURL: URL?
         let responseDiagnostics: String
+    }
+
+    /// A successful response whose body was streamed to a temporary file the caller now owns.
+    struct HTTPFileResponse: Sendable {
+        let fileURL: URL
+        let contentDisposition: String?
     }
 
     // WebSocket processing stuff
@@ -36,6 +45,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
 
     let logger: Logging.Logger
     private let httpDataLoader: HTTPDataLoader
+    private let httpFileLoader: HTTPFileLoader
     private let _serverHostname: CreatureLock<String>
     private let _serverPort: CreatureLock<Int>
     private let _useTLS: CreatureLock<Bool>
@@ -104,11 +114,35 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         }()
     #endif
 
-    init(httpDataLoader: @escaping HTTPDataLoader) {
+    /// Downloads straight to disk, so a multi-hundred-MB 17-channel WAV never sits in memory.
+    /// Deliberately not the caching session: these are one-off downloads far too big to cache.
+    /// The file is moved out of URLSession's temporary location at once, so it outlives the call.
+    @Sendable
+    static func downloadToTemporaryFile(_ request: URLRequest) async throws -> (URL, URLResponse) {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("creature-download-\(UUID().uuidString)")
+        #if canImport(FoundationNetworking)
+            // swift-corelibs-Foundation has no async download task; the Linux CLI doesn't
+            // download big files through this path, so buffering is fine there.
+            let (data, response) = try await URLSession.shared.data(for: request)
+            try data.write(to: destination)
+            return (destination, response)
+        #else
+            let (location, response) = try await URLSession.shared.download(for: request)
+            try FileManager.default.moveItem(at: location, to: destination)
+            return (destination, response)
+        #endif
+    }
+
+    init(
+        httpDataLoader: @escaping HTTPDataLoader,
+        httpFileLoader: @escaping HTTPFileLoader = CreatureServerClient.downloadToTemporaryFile
+    ) {
         var logger = Logging.Logger(label: "io.opsnlops.creature-controller.common")
         logger.logLevel = .debug
         self.logger = logger
         self.httpDataLoader = httpDataLoader
+        self.httpFileLoader = httpFileLoader
         self._processor = CreatureLock(initialState: nil)
         self._webSocketClient = CreatureLock(initialState: nil)
         self._serverHostname = CreatureLock(
@@ -455,9 +489,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
             span.attributes["http.url"] = url.absoluteString
 
             var request = request
-            let requestID = UUID().uuidString.lowercased()
-            request.setValue(requestID, forHTTPHeaderField: "X-Creature-Client-Request-ID")
-            span.attributes["creature.client_request_id"] = requestID
+            let requestID = stampClientRequestID(on: &request, span: span)
 
             let requestURLHost = url.host ?? "<none>"
             let requestHostHeader = request.value(forHTTPHeaderField: "Host") ?? "<default>"
@@ -498,6 +530,86 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
 
                 return .success(response)
             }
+        }
+    }
+
+    /// Tag a request with a fresh client request id (sent to the server and recorded on the
+    /// span) so one request can be followed across the client log, server log and trace.
+    private func stampClientRequestID(on request: inout URLRequest, span: any Span) -> String {
+        let requestID = UUID().uuidString.lowercased()
+        request.setValue(requestID, forHTTPHeaderField: "X-Creature-Client-Request-ID")
+        span.attributes["creature.client_request_id"] = requestID
+        return requestID
+    }
+
+    /// GET `path`, streaming the body to a temporary file instead of memory — for downloads too
+    /// big to buffer, like a 17-channel source WAV. On success the caller owns the file. On
+    /// failure the file is already deleted and the error carries the server's message, exactly
+    /// like `fetchDataResponse`.
+    func downloadFileResponse(path: String) async -> Result<HTTPFileResponse, ServerError> {
+        guard let url = makeURL(path) else {
+            return .failure(.serverError("unable to make base URL"))
+        }
+        logger.debug("Using URL: \(url)")
+
+        var baseRequest = createConfiguredURLRequest(for: url)
+        baseRequest.cachePolicy = .reloadIgnoringLocalCacheData
+
+        return await withSpan("HTTP GET \(url.path) (download)") { span in
+            span.attributes["http.method"] = "GET"
+            span.attributes["http.url"] = url.absoluteString
+            var request = baseRequest
+            let requestID = stampClientRequestID(on: &request, span: span)
+            logger.debug("HTTP GET \(url.path) request_id=\(requestID) downloading to a file")
+
+            let fileURL: URL
+            let httpResponse: HTTPURLResponse
+            do {
+                let (downloaded, response) = try await httpFileLoader(request)
+                guard let http = response as? HTTPURLResponse else {
+                    try? FileManager.default.removeItem(at: downloaded)
+                    logger.error("Invalid response from \(url)")
+                    return .failure(.serverError("Invalid response from \(url)"))
+                }
+                fileURL = downloaded
+                httpResponse = http
+            } catch {
+                let failure = ServerError.communicationError(
+                    "Request error: \(error.localizedDescription)")
+                span.recordError(failure)
+                logger.error("HTTP GET \(url.path) failed: \(error.localizedDescription)")
+                return .failure(failure)
+            }
+
+            span.attributes["http.status_code"] = httpResponse.statusCode
+            let contentDisposition = httpResponse.value(forHTTPHeaderField: "Content-Disposition")
+
+            guard httpResponse.statusCode == 200 else {
+                // An error body is a small StatusDTO; read only a bounded prefix in case a
+                // misbehaving intermediary sends something huge.
+                let body =
+                    (try? FileHandle(forReadingFrom: fileURL).read(upToCount: 64 * 1024)) ?? nil
+                try? FileManager.default.removeItem(at: fileURL)
+                let response = HTTPResponseData(
+                    data: body ?? Data(),
+                    statusCode: httpResponse.statusCode,
+                    contentDisposition: contentDisposition,
+                    responseURL: httpResponse.url,
+                    responseDiagnostics: responseDiagnostics(for: httpResponse)
+                )
+                let error = serverError(for: response)
+                span.recordError(error)
+                let errorMessage =
+                    "HTTP \(httpResponse.statusCode) from \(url): \(error.localizedDescription); "
+                    + "\(response.responseDiagnostics); response body: "
+                    + "\(responseBodyPreview(response.data))"
+                logger.error("\(errorMessage)")
+                return .failure(error)
+            }
+
+            logger.debug("HTTP GET \(url.path) -> 200, saved to \(fileURL.path)")
+            return .success(
+                HTTPFileResponse(fileURL: fileURL, contentDisposition: contentDisposition))
         }
     }
 

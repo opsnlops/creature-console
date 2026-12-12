@@ -32,6 +32,8 @@ struct AnimationTable: View {
     @State private var errorAlert: ErrorAlert?
     @State private var selection: AnimationIdentifier? = nil
     @State private var animationSoundToShare: String? = nil
+    /// Set by the "Download Audio" menu items; the flow hosted on the VStack does the rest.
+    @State private var animationAudioDownload: AnimationWAVDownloadRequest? = nil
     /// The stage mirror, to position local spatial playback on the stage a render was made for.
     @Query private var stageModels: [StageModel]
     private let localAudio = LocalAudioPlayer.shared
@@ -241,6 +243,40 @@ struct AnimationTable: View {
                             title: "Generate Shareable Version of Sound…",
                             trigger: $animationSoundToShare)
 
+                        // Raw WAVs for video editing, named after the animation. A sound the
+                        // server no longer has can't be downloaded, so those items go grey.
+                        let downloadableSound: (fileName: String, title: String)? = {
+                            guard let id = targetId,
+                                let md = animations.first(where: { $0.id == id }),
+                                !md.soundFile.isEmpty,
+                                missingSoundFile(for: md, known: knownSoundFiles) == nil
+                            else { return nil }
+                            return (md.soundFile, md.title)
+                        }()
+                        Button {
+                            if let sound = downloadableSound {
+                                animationAudioDownload = AnimationWAVDownloadRequest(
+                                    fileName: sound.fileName, mix: .original,
+                                    animationTitle: sound.title)
+                            }
+                        } label: {
+                            Label(
+                                "Download Audio (17 channel WAV)",
+                                systemImage: "square.and.arrow.down")
+                        }
+                        .disabled(downloadableSound == nil)
+
+                        Button {
+                            if let sound = downloadableSound {
+                                animationAudioDownload = AnimationWAVDownloadRequest(
+                                    fileName: sound.fileName, mix: .mono,
+                                    animationTitle: sound.title)
+                            }
+                        } label: {
+                            Label("Download Audio (Mono)", systemImage: "square.and.arrow.down")
+                        }
+                        .disabled(downloadableSound == nil)
+
                         let canGenerateLipSync: Bool = {
                             guard let id = targetId,
                                 let md = animations.first(where: { $0.id == id })
@@ -295,6 +331,9 @@ struct AnimationTable: View {
                         .padding()
                 }
             }  // VStack
+            // On the VStack, not the Table, so its save panel doesn't compete with the
+            // share flow's on the same view.
+            .shareableAudioFlow(request: $animationAudioDownload)
             .onDisappear {
                 loadAnimationTask?.cancel()
                 playAnimationTask?.cancel()
