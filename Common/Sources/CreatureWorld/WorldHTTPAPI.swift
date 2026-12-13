@@ -2,7 +2,9 @@ import Foundation
 import HTTPTypes
 import Hummingbird
 import Logging
+import Observability
 import ServiceLifecycle
+import Tracing
 import WorldCore
 
 struct WorldHTTPAPI: Sendable {
@@ -35,6 +37,44 @@ struct WorldHTTPAPI: Sendable {
         self.concurrencyLimiter = WorldAPIConcurrencyLimiter(
             limit: limits.maximumConcurrentRequests
         )
+    }
+
+    func addHeartbeatRoute(to router: RouterGroup<BasicRequestContext>) {
+        router.post("v1/characters/:characterID/heartbeat") { request, context in
+            let id = header(HeartbeatTrace.header, from: request).flatMap(UUID.init(uuidString:))
+            let trace = HeartbeatTrace(id: id ?? UUID())
+            let name = context.endpointPath ?? "character.session.heartbeat"
+            // Ignore malformed telemetry headers. An unsampled parent must never
+            // prevent a failed renewal from being recorded.
+            let parent: ServiceContext
+            if let incoming = try? traceContext(from: request), incoming.isSampled {
+                parent = serviceContext(
+                    traceparent: incoming.traceparent, tracestate: incoming.tracestate)
+            } else {
+                parent = .topLevel
+            }
+            let span = trace.sampled ? startSpan(name, context: parent, ofKind: .server) : nil
+            var character: String?
+            var failure: (any Error)?
+            let response = await respond(onError: { failure = $0 }) {
+                try requireJSON(request)
+                let characterID = try characterID(from: context)
+                character = characterID.rawValue
+                return try await execute {
+                    let reference = try await decode(
+                        CharacterSessionReference.self, from: request,
+                        maximumBytes: limits.maximumBodyBytes)
+                    let session = try await trace.withDatabaseTracing(serverSpan: span) {
+                        try await characterSessionService.heartbeat(characterID, reference)
+                    }
+                    return try jsonResponse(session, status: .ok)
+                }
+            }
+            trace.finish(
+                name: name, kind: .server, character: character, status: response.status.code,
+                error: failure, parent: parent, existing: span)
+            return response
+        }
     }
 
     func addRoutes(to router: RouterGroup<BasicRequestContext>) {
@@ -156,21 +196,6 @@ struct WorldHTTPAPI: Sendable {
                         result,
                         status: result.disposition == .loggedInElsewhere ? .conflict : .ok
                     )
-                }
-            }
-        }
-
-        router.post("v1/characters/:characterID/heartbeat") { request, context in
-            await respond {
-                try requireJSON(request)
-                let characterID = try characterID(from: context)
-                return try await execute {
-                    let reference = try await decode(
-                        CharacterSessionReference.self, from: request,
-                        maximumBytes: limits.maximumBodyBytes)
-                    return try jsonResponse(
-                        await characterSessionService.heartbeat(characterID, reference),
-                        status: .ok)
                 }
             }
         }
@@ -944,11 +969,13 @@ struct WorldHTTPAPI: Sendable {
     }
 
     private func respond(
+        onError: (any Error) -> Void = { _ in },
         _ operation: () async throws -> Response
     ) async -> Response {
         do {
             return try await operation()
         } catch {
+            onError(error)
             return (try? errorResponse(for: error))
                 ?? Response(status: .internalServerError)
         }

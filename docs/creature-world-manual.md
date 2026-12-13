@@ -129,10 +129,20 @@ World Viewer shows exactly why a turn went where it did. Remove the block and th
 back to the Communicator with `presence_uncertain`; nothing else changes. People without an
 entry are `unknown`.
 
-`--log-level` controls log verbosity and defaults to `debug`. Supported values are `trace`,
+`--log-level` controls log verbosity and defaults to `info`. Supported values are `trace`,
 `debug`, `info`, `notice`, `warning`, `error`, and `critical`.
 
 `CREATURE_WORLD_ALLOWED_ORIGINS` is a comma-separated list of exact origins.
+
+The agent renews its session every ten seconds. World and the agent trace about 1% of
+successful renewals and retain failures and renewals taking at least one second. Search
+`http.request.id` across both services when a failure occurred outside the sample. The
+agent counters `creature_agent.world.heartbeats` and `creature_agent.world.heartbeat_failures`
+cover every attempt and failure. The timer `creature_agent.world.heartbeat_duration` measures
+all attempts. Keep W3C `tracecontext` propagation and the default parent-based sampler
+so MongoKitten follows the heartbeat sample. A database failure outside the sample is
+recorded on the heartbeat span. A global sampler that drops roots can discard those errors.
+Other World routes use normal HTTP tracing.
 
 Run `creature-world --help` for the complete command-line reference.
 
@@ -897,8 +907,7 @@ MongoDB availability is a readiness dependency, not a process-liveness dependenc
    becomes ready without a process restart.
 
 Connection selection and timeout behavior can add time to the retry cadence. Repeated failures are
-logged at debug level after the first warning so an outage remains diagnosable without flooding
-normal logs.
+logged at warning level with the attempt number so they remain visible at the default log level.
 
 Invalid local configuration remains a startup error. Examples include an invalid port, malformed
 MongoDB URI, or a URI selecting the wrong database. Authentication, connectivity, or schema

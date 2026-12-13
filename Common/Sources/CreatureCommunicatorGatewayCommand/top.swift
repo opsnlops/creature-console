@@ -1,6 +1,6 @@
 import ArgumentParser
-import FlockCommunicatorCore
 import CreatureCommunicatorGateway
+import FlockCommunicatorCore
 import Foundation
 import Hummingbird
 import Logging
@@ -43,7 +43,7 @@ struct CreatureCommunicatorGatewayCommand: AsyncParsableCommand {
         name: .long,
         help: "Log level (trace, debug, info, notice, warning, error, critical)"
     )
-    var logLevel: GatewayLogLevel = .debug
+    var logLevel: GatewayLogLevel = .info
 
     mutating func run() async throws {
         let observabilityServices = try bootstrapObservability(

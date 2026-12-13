@@ -39,7 +39,7 @@ struct CreatureWorld: AsyncParsableCommand {
         name: .long,
         help: "Log level (trace, debug, info, notice, warning, error, critical)"
     )
-    var logLevel: WorldLogLevel = .debug
+    var logLevel: WorldLogLevel = .info
 
     mutating func run() async throws {
         let observabilityServices = try bootstrapObservability(

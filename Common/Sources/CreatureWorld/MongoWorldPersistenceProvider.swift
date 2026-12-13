@@ -1088,7 +1088,7 @@ actor MongoWorldPersistenceProvider {
                     metadata: metadata
                 )
             } else {
-                logger.debug("MongoDB retry failed", metadata: metadata)
+                logger.warning("MongoDB retry failed", metadata: metadata)
             }
         }
     }
