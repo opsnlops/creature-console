@@ -28,6 +28,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Common", package: "Common"),
                 .product(name: "CreatureAppSupport", package: "Common"),
+                .product(name: "CreatureAppTelemetry", package: "Common"),
                 .product(name: "PlaylistRuntime", package: "Common"),
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "LoggingOSLog", package: "swift-log-oslog"),

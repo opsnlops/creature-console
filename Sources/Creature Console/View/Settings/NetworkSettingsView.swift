@@ -1,5 +1,6 @@
 import Common
 import CreatureAppSupport
+import CreatureAppTelemetry
 import Foundation
 import SwiftUI
 
@@ -19,6 +20,12 @@ struct NetworkSettingsView: View {
     @State private var audioRelayPortString: String = ""
     @State private var showUniverseClampHint: Bool = false
     @State private var proxyApiKey: String = ""
+    @AppStorage(AppTelemetry.Keys.on) private var telemetryOn = true
+    @AppStorage(AppTelemetry.Keys.endpoint) private var telemetryEndpoint =
+        AppTelemetry.defaultEndpoint
+    @State private var telemetryKey = ""
+    @State private var hasLoadedTelemetryKey = false
+    @State private var telemetryKeyError: String?
     private let numericFieldWidth: CGFloat = 200
     private let proxyAPIKeyStore = try? ProxyAPIKeyStore(migrateLegacyConsoleKey: true)
 
@@ -269,6 +276,81 @@ struct NetworkSettingsView: View {
                         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 12))
                     }
 
+                    // Card 5: Telemetry (#328) - live-control sessions and server calls, as
+                    // traces in Honeycomb. The key is the family's, synced like the proxy key.
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Telemetry", systemImage: "chart.bar.xaxis")
+                            .font(.headline)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Toggle("Send traces and logs to Honeycomb", isOn: $telemetryOn)
+
+                            HStack {
+                                Text("Endpoint")
+                                Spacer()
+                                TextField(AppTelemetry.defaultEndpoint, text: $telemetryEndpoint)
+                                    #if os(tvOS)
+                                        .textFieldStyle(.plain)
+                                    #else
+                                        .textFieldStyle(.roundedBorder)
+                                    #endif
+                                    .frame(maxWidth: 280)
+                                    .autocorrectionDisabled(true)
+                                    #if os(iOS) || os(tvOS)
+                                        .textInputAutocapitalization(.never)
+                                        .keyboardType(.URL)
+                                        .textContentType(.URL)
+                                    #endif
+                                    .disabled(!telemetryOn)
+                            }
+
+                            HStack {
+                                Text("Honeycomb Key")
+                                Spacer()
+                                SecureField("Ingest Key", text: $telemetryKey)
+                                    #if os(tvOS)
+                                        .textFieldStyle(.plain)
+                                    #else
+                                        .textFieldStyle(.roundedBorder)
+                                    #endif
+                                    .frame(maxWidth: 280)
+                                    .autocorrectionDisabled(true)
+                                    #if os(iOS) || os(tvOS)
+                                        .textInputAutocapitalization(.never)
+                                        .keyboardType(.asciiCapable)
+                                    #endif
+                                    .disabled(!telemetryOn)
+                                    .onChange(of: telemetryKey) { _, newValue in
+                                        guard hasLoadedTelemetryKey else { return }
+                                        saveTelemetryKey(newValue)
+                                    }
+                            }
+
+                            if let telemetryKeyError {
+                                Label(
+                                    telemetryKeyError, systemImage: "exclamationmark.triangle.fill"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            } else if telemetryOn && hasLoadedTelemetryKey && telemetryKey.isEmpty {
+                                Label(
+                                    "Honeycomb needs an ingest key for the production environment.",
+                                    systemImage: "exclamationmark.triangle.fill"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            }
+
+                            Text(
+                                "As \(ConsoleTelemetry.serviceName). The Console and Creature TV share this key through iCloud Keychain; the Information Bridge keeps its own. Changes apply at the next launch."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 12))
+                    }
+                    .onAppear(perform: loadTelemetryKey)
+
                     Spacer(minLength: 0)
                 }
                 .padding(24)
@@ -308,6 +390,28 @@ struct NetworkSettingsView: View {
             if sacnRelayPortString != value {
                 sacnRelayPortString = value
             }
+        }
+    }
+}
+
+extension NetworkSettingsView {
+    fileprivate func loadTelemetryKey() {
+        guard !hasLoadedTelemetryKey else { return }
+        defer { hasLoadedTelemetryKey = true }
+        do {
+            telemetryKey = try ConsoleTelemetry.key.value() ?? ""
+            telemetryKeyError = nil
+        } catch {
+            telemetryKeyError = "Couldn’t read the Honeycomb key: \(error.localizedDescription)"
+        }
+    }
+
+    fileprivate func saveTelemetryKey(_ value: String) {
+        do {
+            try ConsoleTelemetry.key.set(value)
+            telemetryKeyError = nil
+        } catch {
+            telemetryKeyError = "Couldn’t save the Honeycomb key: \(error.localizedDescription)"
         }
     }
 }

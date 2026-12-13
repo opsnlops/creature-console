@@ -21,6 +21,9 @@ let package = Package(
             name: "CreatureAppSupport",
             targets: ["CreatureAppSupport"]),
         .library(
+            name: "CreatureAppTelemetry",
+            targets: ["CreatureAppTelemetry"]),
+        .library(
             name: "FlockCommunicatorCore",
             targets: ["FlockCommunicatorCore"]),
         .library(
@@ -129,7 +132,21 @@ let package = Package(
         // each app target.
         .target(
             name: "CreatureAppSupport",
-            dependencies: ["FlockCommunicatorCore", "Common", "WorldCore"]),
+            dependencies: [
+                "FlockCommunicatorCore", "Common", "WorldCore",
+                .product(name: "Tracing", package: "swift-distributed-tracing"),
+            ]),
+
+        // Telemetry for the GUI apps (Console, Creature TV, Information Bridge): the exporter in
+        // Settings, the family's Honeycomb key from the Keychain (#328). Apple-only, so the
+        // Keychain stays out of Observability, which the Linux services share.
+        .target(
+            name: "CreatureAppTelemetry",
+            dependencies: [
+                "CreatureAppSupport",
+                "Observability",
+                .product(name: "Logging", package: "swift-log"),
+            ]),
 
         // Transport-neutral state shared by the Beaky apps and the isolated Linux gateway.
         // The gateway owns live leases; Creature World remains the authoritative simulator.
@@ -317,8 +334,16 @@ let package = Package(
             dependencies: ["WorldCore"]
         ),
         .testTarget(
+            name: "CreatureAppTelemetryTests",
+            dependencies: ["CreatureAppTelemetry"]
+        ),
+        .testTarget(
             name: "CreatureAppSupportTests",
-            dependencies: ["CreatureAppSupport"]
+            dependencies: [
+                "CreatureAppSupport",
+                "TestTracing",
+                .product(name: "InMemoryTracing", package: "swift-distributed-tracing"),
+            ]
         ),
         .testTarget(
             name: "FlockCommunicatorCoreTests",
@@ -362,8 +387,13 @@ let package = Package(
     // Omitting it on Linux keeps server-only builds and tests from requiring an unavailable module.
     package.products.removeAll { $0.name == "PlaylistRuntime" }
     package.targets.removeAll { $0.name == "PlaylistRuntime" }
-    package.products.removeAll { $0.name == "CreatureAppSupport" }
+    package.products.removeAll {
+        $0.name == "CreatureAppSupport" || $0.name == "CreatureAppTelemetry"
+    }
     package.targets.removeAll {
-        $0.name == "CreatureAppSupport" || $0.name == "CreatureAppSupportTests"
+        [
+            "CreatureAppSupport", "CreatureAppSupportTests", "CreatureAppTelemetry",
+            "CreatureAppTelemetryTests",
+        ].contains($0.name)
     }
 #endif

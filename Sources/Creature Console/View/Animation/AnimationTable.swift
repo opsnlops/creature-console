@@ -168,7 +168,10 @@ struct AnimationTable: View {
                             let localSpatialStage: Stage? = {
                                 guard let id = targetId,
                                     let md = animations.first(where: { $0.id == id }),
-                                    let stageId = md.sourceStageId.flatMap(UUID.init)
+                                    // Labelled: swift-configuration (under swift-otel) adds
+                                    // UUID.init?(configString:), so a bare UUID.init is
+                                    // ambiguous and stalls this builder's type check (#328).
+                                    let stageId = md.sourceStageId.flatMap(UUID.init(uuidString:))
                                 else { return nil }
                                 return stageModels.first(where: { $0.id == stageId })?.toDTO()
                             }()
