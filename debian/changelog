@@ -1,3 +1,14 @@
+creature-cli (2.113.1+world0.76.3+house0.10.5+gateway0.2.5+body0.2.7) unstable; urgency=medium
+
+  * creature-agent and creature-world sample one percent of healthy
+    heartbeats and retain slow renewals and failures. Check session
+    write acknowledgements and clean up after failed renewals.
+  * creature-world and creature-communicator-gateway now default to
+    info logging. MongoDB retry failures remain visible at warning.
+  * Rebuild creature-cli and creature-mqtt with the shared telemetry code.
+
+ -- April White <april@creature.engineering>  Sun, 13 Dec 2026 14:47:00 -0800
+
 creature-cli (2.113.0+world0.76.2+house0.10.5+gateway0.2.4+body0.2.7) unstable; urgency=medium
 
   * creature-cli, creature-agent, creature-mqtt: rebuilt against the
