@@ -4,7 +4,9 @@ import Hummingbird
 import HummingbirdTesting
 import Logging
 import NIOCore
+import Observability
 import ServiceContextModule
+import TestTracing
 import Testing
 import WorldCore
 
@@ -15,6 +17,99 @@ struct WorldMindServiceTests {
     private let logger = Logger(label: "world-mind-tests")
     private let beaky = try! EntityID(validating: "character:beaky")
     private let april = try! EntityID(validating: "person:april")
+
+    @Test("Renewal failures are traced even outside the sample, including a malformed 200")
+    func heartbeatFailures() async throws {
+        _ = testTracer
+        let router = Router(context: BasicRequestContext.self)
+        router.post("world/v1/characters/:characterID/heartbeat") { request, context in
+            let character = context.parameters.get("characterID")
+            if character == "character:healthy" {
+                let now = Date()
+                let session = try CharacterSession(
+                    characterID: EntityID(validating: "character:healthy"),
+                    regionID: EntityID(validating: "region:home"),
+                    instance: CharacterMindInstance(host: "test", processID: 1),
+                    loggedInAt: now, lastHeartbeatAt: now, expiresAt: now.addingTimeInterval(30))
+                let data = try WorldJSON.makeEncoder().encode(session)
+                return Response(status: .ok, body: .init(byteBuffer: ByteBuffer(bytes: data)))
+            }
+            if character == "character:large" {
+                return Response(
+                    status: .ok, body: .init(byteBuffer: ByteBuffer(repeating: 0, count: 1_048_577))
+                )
+            }
+            if character == "character:rejected" {
+                return Response(
+                    status: .conflict,
+                    body: .init(
+                        byteBuffer: ByteBuffer(
+                            string: #"{"error":"refused","message":"private-canary"}"#)))
+            }
+            let status: HTTPResponse.Status =
+                switch context.parameters.get("characterID") {
+                case "character:unavailable": .serviceUnavailable
+                default: .ok
+                }
+            return Response(status: status, body: .init(byteBuffer: ByteBuffer(string: "{}")))
+        }
+        let app = Application(
+            router: router, configuration: .init(address: .hostname("127.0.0.1", port: 0)))
+        try await app.test(.live) { live in
+            let port = try #require(live.port)
+            var config = HTTPClient.Configuration()
+            config.tracing.tracer = nil
+            let quiet = HTTPClient(eventLoopGroupProvider: .singleton, configuration: config)
+            let responder = WorldResponder(
+                client: .shared, quietClient: quiet,
+                worldURL: URL(string: "http://127.0.0.1:\(port)/world/v1")!, logger: logger)
+            let reference = CharacterSessionReference(sessionID: .generated())
+            do {
+                for prefix in ["00000001", "00000064"] {
+                    let id = try #require(UUID(uuidString: prefix + UUID().uuidString.dropFirst(8)))
+                    let character = try EntityID(validating: "character:healthy")
+                    let session = try await responder.renew(
+                        character, reference, trace: HeartbeatTrace(id: id))
+                    #expect(session.characterID == character)
+                    let matching = testTracer.finishedSpans.filter {
+                        $0.attributes.get("http.request.id") == .string(id.uuidString)
+                    }
+                    #expect(matching.count == (prefix == "00000064" ? 1 : 0))
+                }
+                for (character, status) in [
+                    ("rejected", 409), ("unavailable", 503), ("malformed", 200), ("large", 200),
+                ] {
+                    let id = try #require(
+                        UUID(uuidString: "00000001" + UUID().uuidString.dropFirst(8)))
+                    let trace = HeartbeatTrace(id: id)
+                    #expect(!trace.sampled)
+                    let entity = try EntityID(validating: "character:\(character)")
+                    await #expect(throws: (any Error).self) {
+                        try await responder.renew(entity, reference, trace: trace)
+                    }
+                    let spans = testTracer.finishedSpans.filter {
+                        $0.attributes.get("http.request.id") == .string(id.uuidString)
+                    }
+                    #expect(spans.count == 1)
+                    let span = try #require(spans.first)
+                    #expect(span.operationName == "creature.world.heartbeat")
+                    #expect(span.status?.code == .error)
+                    #expect(span.errors.count == 1)
+                    if status == 409 {
+                        #expect(
+                            span.errors.first?.attributes.get("exception.message")
+                                == .string("WorldResponderError"))
+                    }
+                    #expect(
+                        span.attributes.get("http.response.status_code") == .int64(Int64(status)))
+                }
+            } catch {
+                try? await quiet.shutdown()
+                throw error
+            }
+            try await quiet.shutdown()
+        }
+    }
 
     @Test("The cursor is durable, monotonic, and bound to one world")
     func cursorSurvivesRestartAndIgnoresOtherWorlds() async throws {
@@ -213,6 +308,18 @@ struct WorldMindServiceTests {
         #expect(performance.outcome.providerReference == "animation:room")
         #expect(await stub.responses.isEmpty)
         #expect(await stub.acceptedTexts == ["Loud and clear, April. Bawk!"])
+    }
+
+    @Test("A decoding failure releases the session before the mind exits")
+    func failedHeartbeatLogsOut() async throws {
+        let stub = StubWorld()
+        await stub.breakHeartbeat()
+        try await Harness.run(
+            stub: stub, logger: logger, logsIn: true, respond: { _, _ in "unused" }
+        ) { harness in
+            await #expect(throws: DecodingError.self) { try await harness.service.run() }
+        }
+        #expect(await stub.logouts == 1)
     }
 
     @Test("A mind logs in before it follows the world, carries its session, and logs out")
@@ -581,7 +688,8 @@ private struct Harness {
                 failFirstCursorWrite ? CrashingCursor(wrapping: durable) : durable
             let client = HTTPClient(eventLoopGroupProvider: .singleton)
             let beaky = try EntityID(validating: "character:beaky")
-            let responder = WorldResponder(client: client, worldURL: worldURL, logger: logger)
+            let responder = WorldResponder(
+                client: client, quietClient: client, worldURL: worldURL, logger: logger)
             let session: WorldCharacterSession? =
                 logsIn
                 ? WorldCharacterSession(
@@ -841,6 +949,8 @@ actor StubWorld {
                 SceneTurnResult(disposition: .accepted, scene: scene))
         )
     }
+    private var brokenHeartbeat = false
+    func breakHeartbeat() { brokenHeartbeat = true }
     private(set) var heartbeats = 0
     private(set) var logouts = 0
     private var holder: CharacterSession?
@@ -890,6 +1000,7 @@ actor StubWorld {
             return (.conflict, Data(error.utf8))
         }
         heartbeats += 1
+        if brokenHeartbeat { return (.ok, Data("{}".utf8)) }
         return (.ok, try WorldJSON.makeEncoder().encode(holder))
     }
 

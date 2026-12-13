@@ -56,6 +56,7 @@ struct WorldMindService: Service {
         // Graceful shutdown must cancel the stream subscription, not merely note it: the
         // subscriber otherwise keeps following the world and the service never returns.
         // Nothing undecided is lost — the cursor only moves after a decision is durable.
+        var runFailure: (any Error)?
         do {
             try await cancelWhenGracefulShutdown {
                 if let session {
@@ -66,6 +67,10 @@ struct WorldMindService: Service {
             }
         } catch is CancellationError {
             logger.info("Beaky's mind is going to sleep")
+        } catch {
+            // A malformed response or transport error can escape keepAlive.
+            // Release the session and connection pool before propagating it.
+            runFailure = error
         }
         // Log out even when this task was cancelled outright (SIGINT, tests): the request runs
         // in its own task so the world learns the character is free instead of waiting for the
@@ -73,7 +78,13 @@ struct WorldMindService: Service {
         if let session {
             await Task { await session.logout() }.value
         }
-        try await client.shutdown()
+        do {
+            try await client.shutdown()
+        } catch {
+            if runFailure == nil { throw error }
+            logger.error("HTTP client shutdown failed", metadata: ["error": "\(error)"])
+        }
+        if let runFailure { throw runFailure }
     }
 
     /// Log in, follow the world while the heartbeat holds, spectate when another mind has the

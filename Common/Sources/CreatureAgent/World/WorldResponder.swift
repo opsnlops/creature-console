@@ -3,6 +3,7 @@ import Foundation
 import Logging
 import Metrics
 import NIOCore
+import Observability
 import Tracing
 import WorldCore
 
@@ -48,11 +49,16 @@ protocol WorldTurnResponding: WorldStaging {
 /// replayed consideration produces when the model phrased its answer differently the second time.
 struct WorldResponder: WorldTurnResponding {
     private let client: HTTPClient
+    private let quietClient: HTTPClient
     private let worldURL: URL
     private let logger: Logger
+    private let heartbeatDuration = Metrics.Timer(label: "creature_agent.world.heartbeat_duration")
+    private let heartbeats = Counter(label: "creature_agent.world.heartbeats")
+    private let heartbeatFailures = Counter(label: "creature_agent.world.heartbeat_failures")
     private let outcomeCounter = Counter(label: "creature_agent.world.responses")
 
-    init(client: HTTPClient, worldURL: URL, logger: Logger) {
+    init(client: HTTPClient, quietClient: HTTPClient, worldURL: URL, logger: Logger) {
+        self.quietClient = quietClient
         self.client = client
         self.worldURL = worldURL
         self.logger = logger
@@ -147,6 +153,14 @@ struct WorldResponder: WorldTurnResponding {
         path: [String],
         span: any Span
     ) async throws -> (status: UInt, body: Data) {
+        let response = try await sendPost(payload, path: path)
+        span.attributes["http.response.status_code"] = Int(response.status.code)
+        return (UInt(response.status.code), try await responseData(response))
+    }
+
+    private func sendPost<Body: Encodable>(
+        _ payload: Body, path: [String], heartbeat: HeartbeatTrace? = nil
+    ) async throws -> HTTPClientResponse {
         var url = worldURL
         for component in path {
             url.append(path: component)
@@ -155,11 +169,17 @@ struct WorldResponder: WorldTurnResponding {
         request.method = .POST
         request.headers.add(name: "content-type", value: "application/json")
         request.body = .bytes(try WorldJSON.makeEncoder().encode(payload))
-        let response = try await client.execute(request, timeout: .seconds(15), logger: logger)
+        if let heartbeat {
+            request.headers.add(name: HeartbeatTrace.header, value: heartbeat.id.uuidString)
+        }
+        // AsyncHTTPClient creates a POST span even without a surrounding manual span.
+        let transport = heartbeat?.sampled == false ? quietClient : client
+        return try await transport.execute(request, timeout: .seconds(15), logger: logger)
+    }
+
+    private func responseData(_ response: HTTPClientResponse) async throws -> Data {
         // NIOCore's readableBytesView works on Linux, where ByteBuffer has no Data bridge.
-        let body = Data(try await response.body.collect(upTo: 1_048_576).readableBytesView)
-        span.attributes["http.response.status_code"] = Int(response.status.code)
-        return (UInt(response.status.code), body)
+        Data(try await response.body.collect(upTo: 1_048_576).readableBytesView)
     }
 
     private func outcome(status: UInt, body: Data, span: any Span) throws -> WorldResponseOutcome {
@@ -222,13 +242,41 @@ extension WorldResponder: WorldSessionClient {
     func heartbeat(_ characterID: EntityID, _ reference: CharacterSessionReference) async throws
         -> CharacterSession
     {
-        let (status, body) = try await withSpan("creature.world.heartbeat", ofKind: .client) {
-            span in
-            try await post(
-                reference, path: ["characters", characterID.rawValue, "heartbeat"], span: span)
+        try await renew(characterID, reference, trace: HeartbeatTrace())
+    }
+
+    func renew(
+        _ characterID: EntityID, _ reference: CharacterSessionReference,
+        trace: HeartbeatTrace
+    ) async throws -> CharacterSession {
+        let started = ContinuousClock.now
+        heartbeats.increment()
+        let name = "creature.world.heartbeat"
+        let span = trace.sampled ? startSpan(name, context: .topLevel, ofKind: .client) : nil
+        var code: Int?
+        var failure: (any Error)?
+        defer {
+            heartbeatDuration.record(duration: ContinuousClock.now - started)
+            trace.finish(
+                name: name, kind: .client, character: characterID.rawValue,
+                status: code, error: failure, existing: span)
         }
-        guard status == 200 else { throw Self.failure(status: status, body: body) }
-        return try WorldJSON.makeDecoder().decode(CharacterSession.self, from: body)
+        do {
+            let response = try await ServiceContext.$current.withValue(span?.context) {
+                try await sendPost(
+                    reference, path: ["characters", characterID.rawValue, "heartbeat"],
+                    heartbeat: trace)
+            }
+            let status = UInt(response.status.code)
+            code = Int(status)
+            let body = try await responseData(response)
+            guard status == 200 else { throw Self.failure(status: status, body: body) }
+            return try WorldJSON.makeDecoder().decode(CharacterSession.self, from: body)
+        } catch {
+            heartbeatFailures.increment()
+            failure = error
+            throw error
+        }
     }
 
     func logout(_ characterID: EntityID, _ reference: CharacterSessionReference) async throws

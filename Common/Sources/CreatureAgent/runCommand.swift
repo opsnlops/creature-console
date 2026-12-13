@@ -491,7 +491,13 @@ private func runWorldMode(
         worldURL: world.worldURL,
         logger: logger
     )
-    let responder = WorldResponder(client: client, worldURL: world.worldURL, logger: logger)
+    // Reuse one uninstrumented connection pool for renewals outside the sample.
+    // Keep the normal client and propagation for every other operation.
+    clientConfiguration.tracing.tracer = nil
+    let quietClient = HTTPClient(
+        eventLoopGroupProvider: .singleton, configuration: clientConfiguration)
+    let responder = WorldResponder(
+        client: client, quietClient: quietClient, worldURL: world.worldURL, logger: logger)
     // This process is one mind for one character in one region; the world holds it to that.
     let session = WorldCharacterSession(
         client: responder,
@@ -656,11 +662,18 @@ private func runWorldMode(
         cancellationSignals: [.sigint],
         logger: Logger(label: "creature-agent")
     )
+    func shutdownClients() async {
+        for client in [quietClient, modelClient] {
+            do { try await client.shutdown() } catch {
+                logger.error("HTTP client shutdown failed", metadata: ["error": "\(error)"])
+            }
+        }
+    }
     do {
         try await serviceGroup.run()
     } catch {
-        try? await modelClient.shutdown()
+        await shutdownClients()
         throw error
     }
-    try? await modelClient.shutdown()
+    await shutdownClients()
 }

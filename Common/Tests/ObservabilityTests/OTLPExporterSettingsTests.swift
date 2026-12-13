@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Tracing
 
 @testable import Observability
 
@@ -32,4 +33,23 @@ struct OTLPExporterSettingsTests {
                 == "68e09f1d38623f1fb1c7e3f80754a346")
         #expect(traceID(ofTraceparent: "not a traceparent") == nil)
     }
+}
+
+@Test("Only a quiet heartbeat overrides a nested driver's explicit root context")
+func heartbeatDatabaseParent() async throws {
+    enum Marker: ServiceContextKey { typealias Value = String }
+    var context = ServiceContext.topLevel
+    context[Marker.self] = "driver"
+    let driver = context
+    let tracer = HeartbeatDatabaseTracer(base: NoOpTracer())
+    let trace = HeartbeatTrace(
+        id: try #require(UUID(uuidString: "00000001-0000-4000-8000-000000000001")))
+    await trace.withDatabaseTracing(serverSpan: nil) {
+        let child = tracer.startSpan("nested", context: driver)
+        #expect(child.context[Marker.self] == nil)
+        child.end()
+    }
+    let ordinary = tracer.startSpan("ordinary", context: driver)
+    #expect(ordinary.context[Marker.self] == "driver")
+    ordinary.end()
 }

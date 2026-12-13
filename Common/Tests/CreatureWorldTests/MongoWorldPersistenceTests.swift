@@ -10,6 +10,25 @@ import WorldCore
 
 private let mongoTestURI = TestDatabase.uri
 
+@Test("Session renewals check rejected writes and write concern even when the command succeeded")
+func sessionWriteReplies() throws {
+    func check(_ json: String) throws {
+        try MongoCharacterSessionRepository.checkWrite(
+            JSONDecoder().decode(UpdateReply.self, from: Data(json.utf8)))
+    }
+    try check(#"{"ok":1,"n":1,"nModified":0}"#)
+    #expect(throws: CharacterSessionWriteError(writeCode: 121, concernCode: nil)) {
+        try check(
+            #"{"ok":1,"n":0,"nModified":0,"writeErrors":[{"code":121,"index":0,"errmsg":"private-canary"}]}"#
+        )
+    }
+    #expect(throws: CharacterSessionWriteError(writeCode: nil, concernCode: 64)) {
+        try check(
+            #"{"ok":1,"n":1,"nModified":1,"writeConcernError":{"code":64,"errmsg":"private-canary"}}"#
+        )
+    }
+}
+
 @Suite(
     "Creature World MongoDB persistence",
     .serialized,

@@ -1,7 +1,9 @@
 import Foundation
 import Logging
+import Metrics
 import OTel
 import ServiceLifecycle
+import Tracing
 
 /// Guards `LoggingSystem.bootstrap` so it runs at most once per process.
 ///
@@ -150,10 +152,19 @@ private func bootstrapOTLP(
         return config
     }
 
-    // Bootstrap traces + metrics via OTel.bootstrap() with logs disabled.
-    // This internally calls MetricsSystem.bootstrap() and InstrumentationSystem.bootstrap()
-    // but skips LoggingSystem.bootstrap(), leaving us free to set it up with MultiplexLogHandler.
-    let otelService = try OTel.bootstrap(configuration: configured { $0.logs.enabled = false })
+    // Only World needs to keep MongoKitten's nested spans under the renewal sample.
+    // Install the same SDK backends there with a task-scoped tracing adapter.
+    let configuration = configured { $0.logs.enabled = false }
+    var services: [any Service] = []
+    if serviceName == "creature-world" {
+        let metrics = try OTel.makeMetricsBackend(configuration: configuration)
+        let traces = try OTel.makeTracingBackend(configuration: configuration)
+        MetricsSystem.bootstrap(metrics.factory)
+        InstrumentationSystem.bootstrap(HeartbeatDatabaseTracer(base: traces.factory))
+        services += [metrics.service, traces.service]
+    } else {
+        services.append(try OTel.bootstrap(configuration: configuration))
+    }
 
     // Get the OTLP log exporter separately so we can combine it with local output.
     let loggingBackend = try OTel.makeLoggingBackend(
@@ -169,5 +180,5 @@ private func bootstrapOTLP(
         MultiplexLogHandler([loggingBackend.factory(label), localLog(label)])
     }
 
-    return [otelService, loggingBackend.service]
+    return services + [loggingBackend.service]
 }

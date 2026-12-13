@@ -7,6 +7,18 @@ func makeCreatureWorldApplication(
     services: [any Service] = []
 ) -> Application<RouterResponder<BasicRequestContext>> {
     let router = Router(context: BasicRequestContext.self)
+    let api = WorldHTTPAPI(
+        configuration: dependencies.configuration,
+        service: dependencies.worldService,
+        conversationService: dependencies.conversationService,
+        characterSessionService: dependencies.characterSessionService,
+        sceneService: dependencies.sceneService,
+        limits: apiConfiguration,
+        logger: dependencies.logger
+    )
+    // Hummingbird binds middleware when a route is registered. Only the heartbeat
+    // supplies its own outcome-aware telemetry instead of unconditional HTTP spans.
+    api.addHeartbeatRoute(to: router.group("world"))
     router.middlewares.add(TracingMiddleware())
     router.addMiddleware {
         LogRequestsMiddleware(.debug)
@@ -19,15 +31,6 @@ func makeCreatureWorldApplication(
             response: health
         )
     }
-    let api = WorldHTTPAPI(
-        configuration: dependencies.configuration,
-        service: dependencies.worldService,
-        conversationService: dependencies.conversationService,
-        characterSessionService: dependencies.characterSessionService,
-        sceneService: dependencies.sceneService,
-        limits: apiConfiguration,
-        logger: dependencies.logger
-    )
     api.addRoutes(to: worldRoutes)
     api.addMCPRoutes(to: worldRoutes, version: dependencies.buildInfo.version)
 

@@ -3,6 +3,8 @@ import HTTPTypes
 import Hummingbird
 import HummingbirdTesting
 import Logging
+import Observability
+import TestTracing
 import Testing
 import WorldCore
 
@@ -319,6 +321,72 @@ struct WorldHTTPAPITests {
                 body: try encode(unstaged)
             ) { response in
                 #expect(response.status == .badRequest)
+            }
+        }
+    }
+
+    @Test("Heartbeat sampling skips only successful renewals outside the sample")
+    func heartbeatTracing() async throws {
+        _ = testTracer
+        let sessions = CharacterSessionService(
+            repository: InMemorySessionRepository(),
+            clock: ManualWorldClock(now: Date(timeIntervalSince1970: 1_789_300_000)),
+            announce: { _ in })
+        let app = try makeApplication(
+            worldService: TestWorldApplicationService(),
+            characterSessionService: sessions)
+        let login = try await sessions.login(
+            EntityID(validating: "character:beaky"),
+            CharacterLoginRequest(
+                regionID: EntityID(validating: "region:home"),
+                instance: CharacterMindInstance(host: "test", processID: 1)))
+        let reference = CharacterSessionReference(sessionID: login.session.sessionID)
+        try await app.test(.router) { client in
+            for (prefix, valid) in [
+                ("00000001", true), ("00000064", true), ("00000002", false), ("00000003", false),
+            ] {
+                let invalidID = prefix == "00000003"
+                let id = prefix + UUID().uuidString.dropFirst(8)
+                let headers: HTTPFields = [
+                    .contentType: "application/json",
+                    HTTPField.Name(HeartbeatTrace.header)!: id,
+                    HTTPField.Name("traceparent")!:
+                        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+                ]
+                try await client.execute(
+                    uri: invalidID
+                        ? "/world/v1/characters/private-canary/heartbeat"
+                        : "/world/v1/characters/character:beaky/heartbeat",
+                    method: .post,
+                    headers: headers,
+                    body: valid
+                        ? try encode(reference)
+                        : ByteBuffer(string: #"{"session_id":"private-canary"}"#)
+                ) { response in
+                    #expect(response.status == (valid ? .ok : .badRequest))
+                }
+                let spans = testTracer.finishedSpans.filter {
+                    $0.attributes.get("http.request.id") == .string(id)
+                }
+                if prefix == "00000001" {
+                    #expect(spans.isEmpty)
+                } else {
+                    #expect(spans.count == 1)
+                    let span = try #require(spans.first)
+                    #expect(span.kind == .server)
+                    #expect(
+                        span.attributes.get("http.response.status_code")
+                            == .int64(valid ? 200 : 400))
+                    #expect((span.status?.code == .error) == !valid)
+                    #expect(span.errors.isEmpty == valid)
+                    if invalidID { #expect(span.attributes.get("agent.character_id") == nil) }
+                    if !valid {
+                        let failure = try #require(span.errors.first)
+                        #expect(
+                            failure.attributes.get("exception.message")
+                                == .string("WorldIdentifierError"))
+                    }
+                }
             }
         }
     }

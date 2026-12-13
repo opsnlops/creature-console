@@ -32,6 +32,9 @@ ingress proxy validates the app-family API key before routing `/communicator` to
 
 ## Configuration
 
+The default log level is `info`. Use `--log-level debug` to include a log entry per request.
+HTTP tracing stays enabled when telemetry is configured.
+
 Configuration precedence is command-line options, environment variables, JSON configuration, then
 built-in defaults.
 

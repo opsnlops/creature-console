@@ -110,6 +110,12 @@ public struct W3CTraceContext: Hashable, Sendable, Codable {
         )
     }
 
+    /// The low flag bit is sampled. Other flags can be set at the same time.
+    package var isSampled: Bool {
+        guard let flags = UInt8(traceparent.suffix(2), radix: 16) else { return false }
+        return flags & 1 != 0
+    }
+
     private static func isValidTraceparent(_ value: String) -> Bool {
         let parts = value.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 4,

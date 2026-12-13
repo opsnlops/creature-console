@@ -151,6 +151,15 @@ struct ValidationTests {
         }
     }
 
+    @Test("Only the sampled flag determines whether a trace is sampled")
+    func traceFlags() throws {
+        let prefix = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-"
+        for (flags, sampled) in [("00", false), ("01", true), ("02", false), ("03", true)] {
+            let context = try W3CTraceContext(traceparent: prefix + flags)
+            #expect(context.isSampled == sampled)
+        }
+    }
+
     @Test("Invalid W3C parent contexts are rejected")
     func invalidTraceParentsAreRejected() {
         #expect(throws: WorldContractError.self) {
