@@ -62,7 +62,7 @@ struct WorldMindServiceTests {
             let quiet = HTTPClient(eventLoopGroupProvider: .singleton, configuration: config)
             let responder = WorldResponder(
                 client: .shared, quietClient: quiet,
-                worldURL: URL(string: "http://127.0.0.1:\(port)/world/v1")!, logger: logger)
+                worldURL: URL(string: "http://localhost:\(port)/world/v1")!, logger: logger)
             let reference = CharacterSessionReference(sessionID: .generated())
             do {
                 for prefix in ["00000001", "00000064"] {
