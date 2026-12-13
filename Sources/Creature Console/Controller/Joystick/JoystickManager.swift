@@ -8,6 +8,15 @@ enum SelectedJoystick: Sendable, Equatable {
     case acw
     case none
 
+    /// The `joystick.kind` a live-control session span carries (#328).
+    var telemetryName: String {
+        switch self {
+        case .sixAxis: "six_axis"
+        case .acw: "acw"
+        case .none: "none"
+        }
+    }
+
     func getBButtonSymbol() -> String {
         switch self {
         case .sixAxis:
@@ -244,6 +253,8 @@ actor JoystickManager {
     }
 
     var isConnected: Bool { connected }
+    /// The joystick that drives a stream right now.
+    var selectedJoystickKind: SelectedJoystick { selectedJoystick }
     var getManufacturer: String? { manufacturer }
     var getSerialNumber: String? { serialNumber }
     var getVersionNumber: Int? { versionNumber }

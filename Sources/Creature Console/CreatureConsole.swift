@@ -23,8 +23,6 @@ struct CreatureConsole: App {
     init() {
         let logger = Logger(subsystem: "io.opsnlops.CreatureConsole", category: "CreatureConsole")
 
-        // Configure swift-log for the Common package
-        LoggingSystem.bootstrap(LoggingOSLog.init)
 
         let proxyAPIKeyStore = try? ProxyAPIKeyStore(migrateLegacyConsoleKey: true)
         if proxyAPIKeyStore == nil {
@@ -56,6 +54,11 @@ struct CreatureConsole: App {
             "dmxLiveHoldSeconds": 3,
         ]
         UserDefaults.standard.register(defaults: defaultPreferences)
+        UserDefaults.standard.register(defaults: ConsoleTelemetry.defaultPreferences)
+
+        // Configure swift-log for the Common package, before any swift-log Logger: the unified
+        // log always, Honeycomb as well when Network Settings say so (#328).
+        ConsoleTelemetry.start()
         PreferenceMigration.migrateRelayKeys()
 
         // Clean up any stale/partial mono preview cache files on launch

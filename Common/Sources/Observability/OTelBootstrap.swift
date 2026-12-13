@@ -27,6 +27,12 @@ private func bootstrapLoggingOnce(_ factory: @escaping @Sendable (String) -> any
     return true
 }
 
+/// Local logging only, no export: what an app does when its telemetry is off. Like every
+/// bootstrap here, it happens at most once per process.
+public func bootstrapLocalLogging(_ factory: @escaping @Sendable (String) -> any LogHandler) {
+    bootstrapLoggingOnce(factory)
+}
+
 /// Bootstraps OpenTelemetry for logs, traces, and metrics.
 ///
 /// Call this **before** creating any `Logger` instances. Returns services that must be
@@ -92,14 +98,18 @@ public struct OTLPExporterSettings: Sendable, Equatable {
 }
 
 /// Bootstraps OpenTelemetry to an exporter given in code, with logs going to OTLP and to
-/// `localLog` - the unified log, for an app. Returns the services that export; run them with
-/// ``runTelemetry(_:)``. Like the environment path, it bootstraps logging at most once per
-/// process.
+/// `localLog` - the unified log, for an app. `resourceAttributes` describe this process on
+/// every span and log (`host.name`, `service.instance.id`...); swift-otel detects none itself.
+/// Returns the services that export; run them with ``runTelemetry(_:)``. Like the environment
+/// path, it bootstraps logging at most once per process.
 public func bootstrapObservability(
     serviceName: String, exporter: OTLPExporterSettings,
+    resourceAttributes: [String: String] = [:],
     localLog: @escaping @Sendable (String) -> any LogHandler
 ) throws -> [any Service] {
-    try bootstrapOTLP(serviceName: serviceName, exporter: exporter, localLog: localLog)
+    try bootstrapOTLP(
+        serviceName: serviceName, exporter: exporter, resourceAttributes: resourceAttributes,
+        localLog: localLog)
 }
 
 /// Runs the exporting services until the task is cancelled - for an app with no service group
@@ -116,12 +126,14 @@ public func runTelemetry(_ services: [any Service]) async throws {
 /// Both paths: `exporter` nil reads the endpoint from the environment, as the services do.
 private func bootstrapOTLP(
     serviceName: String, exporter: OTLPExporterSettings?,
+    resourceAttributes: [String: String] = [:],
     localLog: @escaping @Sendable (String) -> any LogHandler,
     durationHistogramBuckets: [String: [Duration]] = [:]
 ) throws -> [any Service] {
     func configured(_ configure: (inout OTel.Configuration) -> Void) -> OTel.Configuration {
         var config = OTel.Configuration.default
         config.serviceName = serviceName
+        config.resourceAttributes.merge(resourceAttributes) { _, given in given }
         // Environment-variable diagnostics can contain exporter authentication headers.
         config.diagnosticLogger = .custom(
             Logger(label: "swift-otel", factory: SwiftLogNoOpLogHandler.init))
