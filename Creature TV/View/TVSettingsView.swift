@@ -23,6 +23,14 @@ struct TVSettingsView: View {
             }
 
             Section {
+                StreamingIdleStopPicker()
+            } header: {
+                Text("Live Streaming")
+            } footer: {
+                Text(StreamingIdleStopPicker.explanation)
+            }
+
+            Section {
                 Button(role: .destructive) {
                     showResetConfirm = true
                 } label: {

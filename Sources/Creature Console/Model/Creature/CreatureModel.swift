@@ -56,6 +56,14 @@ final class CreatureModel {
 
 extension CreatureModel {
 
+    /// A creature's name from the mirror, or `nil` if the mirror doesn't have it. For code
+    /// outside SwiftUI that has a `ModelContext` (views use their `@Query` results).
+    static func name(for id: CreatureIdentifier, in context: ModelContext) throws -> String? {
+        var descriptor = FetchDescriptor<CreatureModel>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first?.name
+    }
+
     /// Encode inputs to the stored blob. Best-effort: a failure falls back to an empty array so
     /// persistence never crashes on a transiently malformed input.
     static func encodeInputs(_ inputs: [Common.Input]) -> Data {

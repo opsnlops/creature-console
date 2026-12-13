@@ -108,3 +108,16 @@ extension Activity {
         }
     #endif
 }
+
+#if canImport(GameController)
+    /// Controller light colours that aren't an activity's, kept beside the activity palette.
+    extension GCColor {
+        /// The idle-stop warning (#326). It flashes against `lightOff`, which no activity does,
+        /// so even though amber sits near the filming countdown's steady orange, the two can't
+        /// be confused.
+        static var idleStopWarning: GCColor { GCColor(red: 1.0, green: 0.55, blue: 0.0) }
+
+        /// The light bar dark, for the off half of a flash.
+        static var lightOff: GCColor { GCColor(red: 0, green: 0, blue: 0) }
+    }
+#endif

@@ -51,9 +51,12 @@ final class StoryboardActionRunner {
         case .liveControl(let creatureId, let universe):
             // Shared facade — same per-creature toggle the creature detail screen uses. The tile's
             // universe override (if any) rides along; nil follows the active universe.
-            let live = await CreatureManager.shared.toggleStreaming(
-                to: creatureId, universe: universe)
-            return .success(live == nil ? "Live control stopped" : "Live control on")
+            switch await CreatureManager.shared.toggleStreaming(to: creatureId, universe: universe)
+            {
+            case .started: return .success("Live control on")
+            case .stopped: return .success("Live control stopped")
+            case .refused(let message): return .failure(message)
+            }
 
         case .startPlaylist(let playlistId, let universe):
             return outcome(

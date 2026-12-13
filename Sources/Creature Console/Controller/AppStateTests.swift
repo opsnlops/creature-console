@@ -158,3 +158,52 @@ struct AppStateTests {
         await appState.setCurrentActivity(.idle)
     }
 }
+
+@Suite("AppState: idle stop support (#326)")
+struct AppStateIdleStopTests {
+
+    @Test("recording, its preparation and a filming countdown are capturing; nothing else is")
+    func capturingActivities() {
+        let capturing: [Activity] = [.preparingToRecord, .recording, .countingDownForFilming]
+        let notCapturing: [Activity] = [.idle, .streaming, .connectingToServer]
+        // Bound first: `#expect` can't take a rethrowing call like `allSatisfy` directly.
+        let allCapture = capturing.allSatisfy { $0.isCapturing }
+        let noneCapture = notCapturing.allSatisfy { !$0.isCapturing }
+        #expect(allCapture)
+        #expect(noneCapture)
+    }
+
+    @Test("transition changes the activity when it is one of the expected ones")
+    func transitionFromExpected() async {
+        let appState = AppState()
+        await appState.setCurrentActivity(.streaming)
+        let changed = await appState.transition(from: [.streaming], to: .idle)
+        #expect(changed)
+        #expect(await appState.getCurrentActivity == .idle)
+    }
+
+    @Test("transition leaves a newer activity alone")
+    func transitionLeavesNewerActivity() async {
+        // The idle stop decided while streaming, but a recording started meanwhile.
+        let appState = AppState()
+        await appState.setCurrentActivity(.preparingToRecord)
+        let changed = await appState.transition(from: [.streaming], to: .idle)
+        #expect(changed == false)
+        #expect(await appState.getCurrentActivity == .preparingToRecord)
+    }
+
+    @Test("the last idle stop is kept until that creature streams again")
+    func lastIdleStopIsKeptPerCreature() async {
+        let appState = AppState()
+        let record = IdleStopRecord(
+            creatureId: "mango", creatureName: "Mango", stoppedAt: Date(), idleMinutes: 10)
+        await appState.recordIdleStop(record)
+        #expect(await appState.getCurrentState().lastIdleStop == record)
+
+        await appState.clearIdleStop(for: "beaky")
+        #expect(await appState.getLastIdleStop == record)
+
+        await appState.clearIdleStop(for: "mango")
+        #expect(await appState.getLastIdleStop == nil)
+    }
+}

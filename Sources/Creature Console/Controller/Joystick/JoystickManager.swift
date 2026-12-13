@@ -47,6 +47,17 @@ struct JoystickManagerState: Sendable {
     )
 }
 
+/// One event-loop tick's worth of joystick input for `CreatureManager`, read in a single hop.
+struct JoystickControlSample: Sendable {
+    /// The active joystick's axes: what a stream frame or a recording carries.
+    let values: [UInt8]
+    /// Everything that counts as someone being there for the idle stop (#326): the active
+    /// joystick, plus the DualSense when April's own joystick is the active one, because the
+    /// idle-stop warning buzzes the DualSense and nudging it must keep the stream.
+    let idleAxes: [UInt8]
+    let idleButtons: [Bool]
+}
+
 /// A singleton that reflects the current state of the joystick.
 ///
 /// The hardware joysticks themselves are `@MainActor` (IOKit and GameController both deliver
@@ -73,6 +84,9 @@ actor JoystickManager {
     private var selectedJoystick: SelectedJoystick = .sixAxis
 
     private var continuations: [UUID: AsyncStream<JoystickManagerState>.Continuation] = [:]
+
+    /// The idle-stop warning on the DualSense (#326), while it runs.
+    private var idleStopWarningTask: Task<Void, Never>?
 
     var stateUpdates: AsyncStream<JoystickManagerState> {
         AsyncStream { continuation in
@@ -108,8 +122,16 @@ actor JoystickManager {
             // Set initial light based on current AppState
             await self.updateJoystickLightFromCurrentAppState()
 
+            // Repaint on activity changes only (a notice or alert alone changes nothing), and
+            // leave the DualSense alone while it flashes the idle-stop warning: the warning
+            // hands the light back when it ends.
+            var lastActivity: Activity?
             for await appState in await AppState.shared.stateUpdates {
-                await self.updateJoystickLight(activity: appState.currentActivity)
+                guard appState.currentActivity != lastActivity else { continue }
+                lastActivity = appState.currentActivity
+                if await self.idleStopWarningTask == nil {
+                    await self.updateJoystickLight(activity: appState.currentActivity)
+                }
             }
             logger.warning("JoystickManager: AppState AsyncStream ended unexpectedly")
         }
@@ -205,8 +227,20 @@ actor JoystickManager {
         }
     }
 
-    func getValues() -> [UInt8] {
-        return values
+    /// What the last poll saw, for the event loop: see `JoystickControlSample`. Mirrors are
+    /// lock-protected reads, so this never waits on the main actor (issue #56).
+    func controlSample() -> JoystickControlSample {
+        var idleAxes = values
+        var idleButtons = [aButtonPressed, bButtonPressed, xButtonPressed, yButtonPressed]
+        if selectedJoystick == .acw {
+            let dualSense = sixAxisJoystick.mirror.current
+            idleAxes += dualSense.values
+            idleButtons += [
+                dualSense.aButtonPressed, dualSense.bButtonPressed,
+                dualSense.xButtonPressed, dualSense.yButtonPressed,
+            ]
+        }
+        return JoystickControlSample(values: values, idleAxes: idleAxes, idleButtons: idleButtons)
     }
 
     var isConnected: Bool { connected }
@@ -310,6 +344,42 @@ actor JoystickManager {
 
     func cancelRecordingCountdownHaptics() async {
         await sixAxisJoystick.cancelRecordingCountdownHaptics()
+    }
+
+    /// Flashes and buzzes the DualSense before an idle stream is stopped (#326), for at most
+    /// `duration`; `cancelIdleStopWarning()` normally ends it first. Returns whether a DualSense
+    /// is there to show it (the on-screen notice is shown either way).
+    @discardableResult
+    func startIdleStopWarning(lasting duration: Duration) async -> Bool {
+        await cancelIdleStopWarning()
+        let joystick = sixAxisJoystick
+        idleStopWarningTask = Task {
+            await joystick.runIdleStopWarning(lasting: duration)
+            guard !Task.isCancelled else { return }
+            // Nobody ended it, which the owner always should before this. Tidy up anyway.
+            logger.warning(
+                "Idle-stop warning ran its full \(duration) without being ended; restoring the light"
+            )
+            idleStopWarningTask = nil
+            await restoreDualSenseLight()
+        }
+        return await joystick.canShowIdleStopWarning
+    }
+
+    /// Ends the idle-stop warning, waits until it has stopped touching the controller, then
+    /// gives the DualSense's light back to the current activity.
+    func cancelIdleStopWarning() async {
+        guard let task = idleStopWarningTask else { return }
+        idleStopWarningTask = nil
+        task.cancel()
+        await task.value
+        await restoreDualSenseLight()
+    }
+
+    /// The warning drives the DualSense whichever joystick is active, so restore that one.
+    private func restoreDualSenseLight() async {
+        let activity = await AppState.shared.getCurrentActivity
+        await sixAxisJoystick.updateJoystickLight(activity: activity)
     }
 }
 

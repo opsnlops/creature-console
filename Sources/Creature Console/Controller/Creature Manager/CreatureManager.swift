@@ -1,6 +1,8 @@
 import Common
+import CreatureAppSupport
 import Foundation
 import OSLog
+import SwiftData
 import SwiftUI
 
 /// The `CreatureManager` is what owns talking to all of the creatures. This allows me to keep SwiftUI things out of the [CreatureServerClient]
@@ -21,7 +23,18 @@ actor CreatureManager {
     /// Universe override for the current streaming session (e.g. from a storyboard tile).
     /// `nil` follows the active universe.
     private var streamingUniverse: UniverseIdentifier?
+    /// The streamed creature's name, looked up off the event loop when the stream starts.
+    private var streamingCreatureName: String?
+    private var streamStartedAt: ContinuousClock.Instant?
+    /// Bumped by every stream start and stop, so work that awaited can tell whether the stream
+    /// it was deciding about is still the one running.
+    private var streamGeneration = 0
     private var isRecording: Bool = false
+
+    /// The activity as `AppState` last published it, kept by a subscription so the 50 Hz tick
+    /// never waits on `AppState` to read it. Decisions that change the activity still go
+    /// through `AppState.transition(from:to:)`, which checks the real value.
+    private var currentActivity: Activity = .idle
 
     /// Consecutive stream-frame send failures. Frames go out at 50Hz, so a dead connection
     /// would log 50 warnings a second — log the first failure, then every 250th (~5s), and
@@ -29,75 +42,149 @@ actor CreatureManager {
     private var streamFailureCount = 0
     private let streamFailureLogInterval = 250
 
+    /// Ends a live stream nobody is driving (#326). A forgotten stream otherwise holds its
+    /// creature forever: the server refuses to schedule anything on a streamed creature.
+    private var idleDetector = JoystickIdleDetector(now: .now)
+
+    /// Whether the controller is flashing and buzzing the idle-stop warning, and for which
+    /// stream it started.
+    private var idleWarningActive = false
+    private var idleWarningGeneration = 0
+
     // Create a buffer to use for recording
     public private(set) var motionDataBuffer: [Data] = []
 
     private init() {
+        Task { await self.followAppState() }
     }
 
+    /// What `toggleStreaming(to:universe:)` did.
+    enum LiveControlToggle: Sendable, Equatable {
+        case started(CreatureIdentifier)
+        case stopped
+        /// Starting was refused; the message says why.
+        case refused(String)
+    }
+
+    /// Start streaming for a recording (Record Track). Live control from the detail screen and
+    /// storyboards goes through `toggleStreaming(to:universe:)` instead.
     func startStreamingToCreature(creatureId: CreatureIdentifier) async -> Result<
         String, ServerError
     > {
-
-        logger.info("startStreamingToCreature called - creatureId: \(creatureId)")
-
-        self.streamingCreature = creatureId
-        self.streamingUniverse = nil
-
-        logger.info("Streaming started successfully")
-
+        beginStream(creatureId, universe: nil, source: "recording")
         return .success("Started streaming to \(creatureId)")
     }
 
-
-    func stopStreaming() async -> Result<String, ServerError> {
-
-        logger.info("stopStreaming called")
-
-        self.streamingCreature = nil
-        self.streamingUniverse = nil
-
-        logger.info("Streaming stopped successfully")
-
+    /// Stop streaming without touching the activity: the caller (a recording ending) owns it.
+    func stopStreaming(reason: String = "stopped by the app") async -> Result<String, ServerError> {
+        clearStream(reason: reason)
+        await endIdleWarning(averted: nil)
         return .success("Stopped streaming")
-
     }
 
     /// The creature currently under live (joystick) control, if any.
     func currentStreamingCreature() -> CreatureIdentifier? { streamingCreature }
 
-    /// Single source of truth for toggling live control, used by both the creature detail screen
-    /// and storyboards. Per-creature semantics: if `creatureId` is already the streamed creature,
-    /// stop (→ `.idle`); otherwise start/switch to it (→ `.streaming`). The 50 Hz `EventLoop`
-    /// picks up the new `streamingCreature` on the next tick. Returns the now-live creature, or
-    /// `nil` if streaming stopped.
+    /// Single source of truth for toggling live control, used by the creature detail screens
+    /// (Console and TV) and storyboards. Per-creature semantics: if `creatureId` is already the
+    /// streamed creature, stop (→ `.idle`); otherwise start or switch to it (→ `.streaming`).
+    /// Starting is refused while a recording or filming countdown owns the joystick. The 50 Hz
+    /// `EventLoop` picks up the new stream on the next tick.
     @discardableResult
     func toggleStreaming(to creatureId: CreatureIdentifier, universe: UniverseIdentifier? = nil)
-        async -> CreatureIdentifier?
+        async -> LiveControlToggle
     {
         if streamingCreature == creatureId {
-            streamingCreature = nil
-            streamingUniverse = nil
-            await AppState.shared.setCurrentActivity(.idle)
-            logger.info("toggleStreaming: stopped live control (was \(creatureId))")
-            return nil
-        } else {
-            streamingCreature = creatureId
-            streamingUniverse = universe
-            await AppState.shared.setCurrentActivity(.streaming)
-            logger.info(
-                "toggleStreaming: now streaming to \(creatureId) on universe \(universe.map(String.init) ?? "active")"
-            )
-            return creatureId
+            await endLiveControl(reason: "stopped by the operator")
+            return .stopped
+        }
+        guard !currentActivity.isCapturing else {
+            let message =
+                "Can't start live control during \(currentActivity.description.lowercased())."
+            logger.notice("\(message, privacy: .public)")
+            return .refused(message)
+        }
+        beginStream(creatureId, universe: universe, source: "live control")
+        await AppState.shared.setCurrentActivity(.streaming)
+        return .started(creatureId)
+    }
+
+    // MARK: - Stream lifecycle
+
+    /// The one place a stream starts. Synchronous, so no tick can see half of it.
+    private func beginStream(
+        _ creatureId: CreatureIdentifier, universe: UniverseIdentifier?, source: String
+    ) {
+        if streamingCreature != nil {
+            clearStream(reason: "switched to \(creatureId)")
+        }
+        streamingCreature = creatureId
+        streamingUniverse = universe
+        streamingCreatureName = nil
+        streamStartedAt = .now
+        streamGeneration += 1
+        idleDetector.reset(at: .now)
+        logger.notice(
+            "Live control started: \(creatureId, privacy: .public) on universe \(universe.map(String.init) ?? "active", privacy: .public), for \(source, privacy: .public)"
+        )
+
+        let generation = streamGeneration
+        Task {
+            await self.resolveStreamingCreatureName(creatureId, generation: generation)
+            await AppState.shared.clearIdleStop(for: creatureId)
         }
     }
 
+    /// The one place a stream ends. Synchronous, so no frame goes out after it returns.
+    private func clearStream(reason: String) {
+        guard let creatureId = streamingCreature else { return }
+        let ranSeconds = streamStartedAt.map { wholeSeconds($0.duration(to: .now)) } ?? 0
+        logger.notice(
+            "Live control ended: \(self.displayName(creatureId), privacy: .public) (\(creatureId, privacy: .public)) after \(ranSeconds)s; \(reason, privacy: .public)"
+        )
+        streamingCreature = nil
+        streamingUniverse = nil
+        streamingCreatureName = nil
+        streamStartedAt = nil
+        streamGeneration += 1
+    }
+
+    /// Stops live control through the normal path: clear the stream, then let `AppState` tell
+    /// every subscriber (UI, joystick lights) that we're idle. Only a live-control session
+    /// becomes idle: if a recording or filming countdown took over meanwhile, it keeps its
+    /// activity, and a stream left running under some other activity is simply ended.
+    private func endLiveControl(reason: String) async {
+        clearStream(reason: reason)
+        await AppState.shared.transition(from: [.streaming], to: .idle)
+        await endIdleWarning(averted: nil)
+    }
+
+    /// Keeps `currentActivity`. A recording or filming countdown means someone is here, so
+    /// any idle-stop warning ends and the idle clock restarts.
+    private func followAppState() async {
+        for await state in await AppState.shared.stateUpdates {
+            let activity = state.currentActivity
+            guard activity != currentActivity else { continue }
+            currentActivity = activity
+            if activity.isCapturing {
+                idleDetector.reset(at: .now)
+                await endIdleWarning(averted: "\(activity.description.lowercased()) started")
+            }
+        }
+        logger.warning("CreatureManager: AppState stream ended unexpectedly")
+    }
+
+    // MARK: - Event loop
+
     /// This is called from the event look when it's our time to grab a frame
     func onEventLoopTick() async {
+        guard streamingCreature != nil || isRecording else { return }
+
+        // One sample per tick: the recorded frame is the streamed frame.
+        let sample = await JoystickManager.shared.controlSample()
 
         if let creatureId = streamingCreature {
-            let joystickValues = await JoystickManager.shared.getValues()
-            let motionData = Data(joystickValues).base64EncodedString()
+            let motionData = Data(sample.values).base64EncodedString()
             let streamFrameData = StreamFrameData(
                 creatureId: creatureId, universe: streamingUniverse ?? activeUniverse,
                 data: motionData)
@@ -117,18 +204,148 @@ actor CreatureManager {
                     )
                 }
             }
+
+            await superviseIdleStream(sample)
         }
 
         if isRecording {
-
-            // Add the current value of the joystick to the buffer
-            let joystickValues = await JoystickManager.shared.getValues()
-            motionDataBuffer.append(Data(joystickValues))
-
+            motionDataBuffer.append(Data(sample.values))
         }
-
     }
 
+    // MARK: - Idle stop (#326)
+
+    /// Watches the joystick while a creature is streamed: warns, then ends live control if
+    /// nobody touches it for the configured time. A recording, its preparation or a filming
+    /// countdown streams too, and someone is there for it, so those are never warned or cut.
+    /// A stream left running under any other activity (an orphan) is stopped like any other.
+    private func superviseIdleStream(_ sample: JoystickControlSample) async {
+        guard streamingCreature != nil else { return }
+
+        let now = ContinuousClock.now
+        let input = idleDetector.observe(
+            axes: sample.idleAxes, buttons: sample.idleButtons, at: now)
+        if currentActivity.isCapturing {
+            idleDetector.reset(at: now)
+        }
+
+        let minutes = StreamingIdleStop.storedMinutes(in: .standard)
+        let action = idleDetector.evaluate(
+            at: now, timeout: StreamingIdleStop.timeout(minutes: minutes))
+
+        if idleWarningActive && !idleDetector.isWarning {
+            let reason: String
+            if let input {
+                reason = "joystick input (\(input))"
+            } else if idleWarningGeneration != streamGeneration {
+                reason = "the stream was restarted"
+            } else {
+                reason = "the setting is now \(StreamingIdleStop.label(minutes: minutes))"
+            }
+            await endIdleWarning(averted: reason)
+        }
+
+        switch action {
+        case .none:
+            return
+        case .warn(let remaining):
+            await beginIdleWarning(remaining: remaining, minutes: minutes, now: now)
+        case .stop(let idleFor):
+            await stopIdleStream(idleFor: idleFor, minutes: minutes)
+        }
+    }
+
+    private func beginIdleWarning(
+        remaining: Duration, minutes: Int, now: ContinuousClock.Instant
+    ) async {
+        guard let creatureId = streamingCreature else { return }
+        let generation = streamGeneration
+        let name = displayName(creatureId)
+        let seconds = wholeSeconds(remaining, roundingUp: true)
+        let idleSeconds = wholeSeconds(idleDetector.idleDuration(at: now))
+
+        // Mark the warning before any await: a stop that lands meanwhile must see it to end it.
+        idleWarningActive = true
+        idleWarningGeneration = generation
+        // Outlast the warning a little: the stop (or a nudge) ends it, never running out.
+        let controllerWarns = await JoystickManager.shared.startIdleStopWarning(
+            lasting: remaining + .seconds(5))
+
+        logger.notice(
+            "Idle stop warning: live control of \(name, privacy: .public) (\(creatureId, privacy: .public)) idle \(idleSeconds)s; stopping in \(seconds)s (timeout \(minutes) min); DualSense warning: \(controllerWarns ? "yes" : "no controller", privacy: .public)"
+        )
+        guard generation == streamGeneration else { return }
+        await AppState.shared.postNotice(
+            "Streaming to \(name) stops in \(seconds) seconds unless the joystick moves.")
+    }
+
+    private func stopIdleStream(idleFor: Duration, minutes: Int) async {
+        guard let creatureId = streamingCreature else { return }
+        let name = displayName(creatureId)
+        let idleSeconds = wholeSeconds(idleFor)
+        let idleMinutes = max(1, idleSeconds / 60)
+
+        if currentActivity == .streaming {
+            logger.notice(
+                "Idle stop: ending live control of \(name, privacy: .public) (\(creatureId, privacy: .public)) after \(idleSeconds)s without joystick input (timeout \(minutes) min)"
+            )
+        } else {
+            logger.warning(
+                "Idle stop: ending a stream to \(name, privacy: .public) (\(creatureId, privacy: .public)) left running while the activity was \(self.currentActivity.description, privacy: .public); idle \(idleSeconds)s (timeout \(minutes) min)"
+            )
+        }
+
+        await endLiveControl(reason: "idle for \(idleSeconds)s")
+        await AppState.shared.recordIdleStop(
+            IdleStopRecord(
+                creatureId: creatureId, creatureName: name, stoppedAt: Date(),
+                idleMinutes: idleMinutes))
+        await AppState.shared.postNotice(
+            "Stopped streaming to \(name): no joystick input for \(StreamingIdleStop.label(minutes: idleMinutes))."
+        )
+    }
+
+    /// Ends the controller's idle-stop warning, if one is running, and restores its light.
+    /// `averted` says why, when the stream is carrying on (`nil` when it is stopping).
+    private func endIdleWarning(averted reason: String?) async {
+        guard idleWarningActive else { return }
+        idleWarningActive = false
+        if let reason {
+            let id = streamingCreature ?? "no stream"
+            logger.notice(
+                "Idle stop averted for \(self.displayName(id), privacy: .public) (\(id, privacy: .public)): \(reason, privacy: .public)"
+            )
+        }
+        await JoystickManager.shared.cancelIdleStopWarning()
+    }
+
+    // MARK: - Helpers
+
+    private func resolveStreamingCreatureName(_ id: CreatureIdentifier, generation: Int) async {
+        let context = ModelContext(await SwiftDataStore.shared.container())
+        let name: String?
+        do {
+            name = try CreatureModel.name(for: id, in: context)
+        } catch {
+            logger.warning(
+                "Couldn't look up the name of creature \(id, privacy: .public): \(String(describing: error), privacy: .public)"
+            )
+            return
+        }
+        guard generation == streamGeneration, let name else { return }
+        streamingCreatureName = name
+        logger.info("Live control of \(id, privacy: .public) is \(name, privacy: .public)")
+    }
+
+    /// The streamed creature's name if it's known, otherwise its id.
+    private func displayName(_ id: CreatureIdentifier) -> String {
+        id == streamingCreature ? (streamingCreatureName ?? id) : id
+    }
+
+    private func wholeSeconds(_ duration: Duration, roundingUp: Bool = false) -> Int {
+        let seconds = duration / .seconds(1)
+        return Int(roundingUp ? seconds.rounded(.up) : seconds.rounded(.down))
+    }
 
     /// Prepare the sound file for recording (download and arm for precise playback).
     ///

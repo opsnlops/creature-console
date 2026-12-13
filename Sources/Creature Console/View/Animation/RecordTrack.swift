@@ -146,6 +146,10 @@ struct RecordTrack: View {
             streamingTask?.cancel()
             recordingTask?.cancel()
 
+            // Leaving mid-recording must not leave the creature streamed (and locked) behind.
+            if isRecordingLocal {
+                abandonRecording()
+            }
         }
         .errorAlert($errorAlert, dismissLabel: "WTF?")
         .overlay {
@@ -156,14 +160,7 @@ struct RecordTrack: View {
         .animation(.default, value: preparingSound != nil)
         .task {
             // Load initial states
-            let initialAppState = AppStateData(
-                currentActivity: await AppState.shared.getCurrentActivity,
-                currentAnimation: await AppState.shared.getCurrentAnimation,
-                selectedTrack: await AppState.shared.getSelectedTrack,
-                showSystemAlert: await AppState.shared.getShowSystemAlert,
-                systemAlertMessage: await AppState.shared.getSystemAlertMessage,
-                notice: await AppState.shared.getNotice
-            )
+            let initialAppState = await AppState.shared.getCurrentState()
             appState = initialAppState
 
             bButtonSymbol = JoystickManager.shared.getBButtonSymbol()
@@ -271,6 +268,10 @@ struct RecordTrack: View {
                 case .failure(let error):
                     logger.error("Failed to prepare sound: \(String(describing: error))")
                     errorAlert = ErrorAlert(message: error.localizedDescription)
+                    // The stream started with the recording; without this it keeps running,
+                    // holding the creature, after the recording has given up.
+                    _ = await creatureManager.stopStreaming(reason: "sound preparation failed")
+                    isRecordingLocal = false
                     await AppState.shared.setCurrentActivity(.idle)
                     return
                 }
@@ -304,6 +305,17 @@ struct RecordTrack: View {
 
     }
 
+    /// Ends a recording this screen is leaving behind: no track is kept, the stream stops, and
+    /// the activity returns to idle unless something else has taken over since.
+    func abandonRecording() {
+        Task {
+            await JoystickManager.shared.cancelRecordingCountdownHaptics()
+            await creatureManager.stopRecording()
+            _ = await creatureManager.stopStreaming(reason: "left Record Track mid-recording")
+            await AppState.shared.transition(from: [.preparingToRecord, .recording], to: .idle)
+        }
+    }
+
     func stopRecording() {
         Task {
             await JoystickManager.shared.cancelRecordingCountdownHaptics()
@@ -312,7 +324,7 @@ struct RecordTrack: View {
             logger.debug("asked recording to stop")
 
             // Stop streaming
-            let streamResult = await creatureManager.stopStreaming()
+            let streamResult = await creatureManager.stopStreaming(reason: "recording finished")
             switch streamResult {
             case .success(let message):
                 logger.debug("streaming stopped: \(message)")
