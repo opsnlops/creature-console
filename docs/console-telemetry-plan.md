@@ -18,7 +18,7 @@ record. The spans add searchability; they don't replace the logs.
 - `CreatureAppTelemetry/AppTelemetry.swift` holds the setup shared by
   Information Bridge (`information-bridge`), the Console (`creature-console`) and
   Creature TV (`creature-tv`). The switch and endpoint live in defaults
-  (`telemetry.on`, `telemetry.endpoint`); the key comes from `TelemetryKey`.
+  (`telemetry.on`, `telemetry.endpoint`); each app passes its own `TelemetryKey`.
   `BridgeTelemetry` is now a thin wrapper over it.
 - `CreatureAppTelemetry` is Apple-only, which keeps the Keychain out of
   `Observability`, the module the Linux services share.
@@ -29,12 +29,15 @@ record. The spans add searchability; they don't replace the logs.
   builder, that made the type checker give up ("unable to type-check this
   expression in reasonable time") instead of reporting the ambiguity. Write
   `UUID.init(uuidString:)` or `UUID(uuidString: $0)`.
-- **One key for the family**, in `CreatureAppSupport/TelemetryKey.swift`. It is
-  the item Information Bridge already used
-  (`io.opsnlops.Information-Bridge.telemetry` / `honeycomb-api-key`), so a key
-  that was already set is never typed again. It is synchronizable and lives in
-  the shared `io.opsnlops.CreatureApps` group, so iCloud Keychain carries it to
-  the other Macs, the iPhone and the Apple TV, like the proxy API key.
+- **A key per product**, in `CreatureAppSupport/TelemetryKey.swift`. Each is a
+  synchronizable item in the shared `io.opsnlops.CreatureApps` group, so iCloud
+  Keychain carries it to the user's other devices, like the proxy API key.
+  - `TelemetryKey.console` (`io.opsnlops.CreatureConsole.telemetry`) is shared
+    by the Console and Creature TV: a key entered on the Mac reaches the Apple TV.
+  - `TelemetryKey.informationBridge` (`io.opsnlops.Information-Bridge.telemetry`)
+    stays where the Bridge has always kept it.
+  - The two never cross: the Console doesn't read the Bridge's key, and the
+    Bridge doesn't read the Console's.
 - Creature TV joins the shared Keychain group: a `keychain-access-groups`
   entitlement plus `Creature-TV-Info.plist`, which carries
   `CreatureSharedKeychainAccessGroup`. Before this, the TV's proxy-key field

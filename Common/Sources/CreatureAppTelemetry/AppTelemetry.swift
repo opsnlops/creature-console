@@ -6,9 +6,8 @@ internal import Observability
 
 /// Telemetry for a GUI app: the Information Bridge, the Console, Creature TV. A GUI app never
 /// sees the shell's `OTEL_EXPORTER_OTLP_*` environment, so it keeps its exporter in Settings:
-/// the switch and endpoint in defaults, the Honeycomb key in the family's Keychain
-/// (`TelemetryKey`). Plans: `docs/information-bridge-telemetry-plan.md`,
-/// `docs/console-telemetry-plan.md`.
+/// the switch and endpoint in defaults, the Honeycomb key in the app's own `TelemetryKey`.
+/// Plans: `docs/information-bridge-telemetry-plan.md`, `docs/console-telemetry-plan.md`.
 ///
 /// Export is best effort. swift-otel batches in a bounded queue (2048 spans), retries a throttled
 /// (429) or failing (5xx) export with backoff, and drops a batch that can't be sent - a laptop
@@ -26,9 +25,12 @@ public struct AppTelemetry: Sendable {
 
     /// The OpenTelemetry `service.name`, e.g. "creature-console".
     public let serviceName: String
+    /// Where this app's Honeycomb key lives.
+    public let key: TelemetryKey
 
-    public init(serviceName: String) {
+    public init(serviceName: String, key: TelemetryKey) {
         self.serviceName = serviceName
+        self.key = key
     }
 
     /// Once, at launch, before any swift-log `Logger` is made: logging to `localLog` (the unified
@@ -47,7 +49,7 @@ public struct AppTelemetry: Sendable {
         var exporter: OTLPExporterSettings?
         if defaults.bool(forKey: Keys.on) {
             do {
-                exporter = Self.exporter(defaults: defaults, apiKey: try TelemetryKey.value())
+                exporter = Self.exporter(defaults: defaults, apiKey: try key.value())
             } catch {
                 keyError = error
             }

@@ -341,7 +341,7 @@ struct NetworkSettingsView: View {
                             }
 
                             Text(
-                                "As \(ConsoleTelemetry.serviceName). The key is shared with the other Creature apps and syncs through iCloud Keychain. Changes apply at the next launch."
+                                "As \(ConsoleTelemetry.serviceName). The Console and Creature TV share this key through iCloud Keychain; the Information Bridge keeps its own. Changes apply at the next launch."
                             )
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -399,7 +399,7 @@ extension NetworkSettingsView {
         guard !hasLoadedTelemetryKey else { return }
         defer { hasLoadedTelemetryKey = true }
         do {
-            telemetryKey = try TelemetryKey.value() ?? ""
+            telemetryKey = try ConsoleTelemetry.key.value() ?? ""
             telemetryKeyError = nil
         } catch {
             telemetryKeyError = "Couldn’t read the Honeycomb key: \(error.localizedDescription)"
@@ -408,7 +408,7 @@ extension NetworkSettingsView {
 
     fileprivate func saveTelemetryKey(_ value: String) {
         do {
-            try TelemetryKey.set(value)
+            try ConsoleTelemetry.key.set(value)
             telemetryKeyError = nil
         } catch {
             telemetryKeyError = "Couldn’t save the Honeycomb key: \(error.localizedDescription)"
