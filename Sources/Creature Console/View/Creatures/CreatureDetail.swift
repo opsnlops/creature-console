@@ -1,4 +1,5 @@
 import Common
+import CreatureAppSupport
 import Dispatch
 import Foundation
 import OSLog
@@ -34,6 +35,7 @@ struct CreatureDetail: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                LiveControlEndedNote(creatureId: creature.id)
                 SensorData(creature: creature)
                     #if os(tvOS)
                         .padding(8)
@@ -251,7 +253,11 @@ struct CreatureDetail: View {
             // transition (shared with Storyboards). Per-creature toggle — stops if this creature
             // is already live, otherwise starts/switches to it. The activity change flows back
             // to the UI through ConsoleStore, so there's nothing to mirror locally.
-            _ = await CreatureManager.shared.toggleStreaming(to: creature.id)
+            if case .refused(let message) = await CreatureManager.shared.toggleStreaming(
+                to: creature.id)
+            {
+                errorAlert = ErrorAlert(title: "Live Control", message: message)
+            }
         }
     }
 
@@ -312,4 +318,28 @@ struct CreatureDetail: View {
 #Preview {
     CreatureDetail(creature: .mock())
         .environment(ConsoleStore.shared)
+}
+
+/// Says on a creature's screen that the Console ended its live control because nobody touched
+/// the joystick (#326). The notice banner is gone after a few seconds, and the point is that
+/// nobody was at the Console, so this stays until the creature streams again.
+private struct LiveControlEndedNote: View {
+    let creatureId: CreatureIdentifier
+    @Environment(ConsoleStore.self) private var console
+
+    var body: some View {
+        if let stop = console.appState.lastIdleStop, stop.creatureId == creatureId {
+            Label {
+                Text(
+                    "Live control ended at \(stop.stoppedAt, format: .dateTime.hour().minute()) after \(StreamingIdleStop.label(minutes: stop.idleMinutes)) without joystick input."
+                )
+            } icon: {
+                Image(systemName: "gamecontroller")
+            }
+            .font(.callout)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular.tint(.orange.opacity(0.25)), in: .rect(cornerRadius: 12))
+        }
+    }
 }

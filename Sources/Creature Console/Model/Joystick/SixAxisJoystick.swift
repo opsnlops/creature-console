@@ -80,12 +80,17 @@ final class SixAxisJoystick: Joystick {
             serialNumber: nil, versionNumber: nil, manufacturer: nil))
 
     var controller: GCController? {
-        didSet { registerValueChangedHandler() }
+        didSet {
+            registerValueChangedHandler()
+            // A haptics engine belongs to the controller that made it.
+            releaseHapticsEngine()
+        }
     }
     let logger = Logger(subsystem: "io.opsnlops.CreatureConsole", category: "SixAxisJoystick")
 
-    // Retain a controller haptics engine for countdown pulses so it isn't deallocated between calls
-    private var countdownHapticsEngine: CHHapticEngine?
+    // Retain a controller haptics engine for countdown and warning pulses so it isn't
+    // deallocated between calls
+    private var hapticsEngine: CHHapticEngine?
 
     /// Task used to coordinate and cancel any in-flight countdown sequence.
     private var recordingCountdownTask: Task<Void, Never>? = nil
@@ -285,19 +290,63 @@ extension SixAxisJoystick {
     func cancelRecordingCountdownHaptics() {
         recordingCountdownTask?.cancel()
         recordingCountdownTask = nil
-        let engine = countdownHapticsEngine
-        countdownHapticsEngine = nil
-        Task {
+        releaseHapticsEngine()
+    }
+
+    /// Whether a controller is connected that can show the idle-stop warning (#326).
+    var canShowIdleStopWarning: Bool {
+        controller?.light != nil || controller?.haptics != nil
+    }
+
+    /// Warns whoever holds the controller that an idle stream is about to be stopped (#326):
+    /// the light bar flashes amber at 2 Hz and the controller buzzes hard and sharp, loudly
+    /// enough to hear across the room: every 3 seconds, then every second for the last 10.
+    ///
+    /// Runs for `duration`, or until the calling task is cancelled. It checks for cancellation
+    /// before every write, so once the caller has awaited the cancelled task, nothing touches
+    /// the controller again. The caller (`JoystickManager`) restores the light afterwards.
+    func runIdleStopWarning(lasting duration: Duration) async {
+        defer { releaseHapticsEngine() }
+
+        let clock = ContinuousClock()
+        let end = clock.now.advanced(by: duration)
+        let step = Duration.milliseconds(250)
+        var next = clock.now
+        var tick = 0
+
+        while next < end, !Task.isCancelled {
+            controller?.light?.color = tick.isMultiple(of: 2) ? .idleStopWarning : .lightOff
+
+            // Every 3 s (12 steps), then every second (4 steps) for the last 10 s.
+            let stepsPerBuzz = next.duration(to: end) > .seconds(10) ? 12 : 4
+            if tick.isMultiple(of: stepsPerBuzz) {
+                playPulse(intensity: 1.0, sharpness: 0.9, duration: 0.35)
+            }
+
+            tick += 1
+            next = next.advanced(by: step)
             do {
-                try await engine?.stop()
+                try await clock.sleep(until: next)
             } catch {
-                logger.debug(
-                    "Failed to stop haptics engine on cancel: \(String(describing: error))")
+                return
             }
         }
     }
 
     // MARK: - Private helpers
+
+    /// Stops and drops the shared haptics engine; the next pulse starts a fresh one.
+    private func releaseHapticsEngine() {
+        let engine = hapticsEngine
+        hapticsEngine = nil
+        Task {
+            do {
+                try await engine?.stop()
+            } catch {
+                logger.debug("Failed to stop haptics engine: \(String(describing: error))")
+            }
+        }
+    }
 
     /// Play a single transient pulse using an AHAP dictionary via Core Haptics.
     private func playPulse(intensity: Float, sharpness: Float, duration: Double) {
@@ -307,22 +356,22 @@ extension SixAxisJoystick {
         }
 
         // Lazily create and start a retained engine
-        if countdownHapticsEngine == nil {
+        if hapticsEngine == nil {
             // Prefer the right handle where the face buttons are located on DualSense
-            countdownHapticsEngine =
+            hapticsEngine =
                 haptics.createEngine(withLocality: .all)
                 ?? haptics.createEngine(withLocality: .default)
             do {
-                try countdownHapticsEngine?.start()
+                try hapticsEngine?.start()
             } catch {
                 logger.error(
                     "Failed to start controller haptics engine: \(String(describing: error))")
-                countdownHapticsEngine = nil
+                hapticsEngine = nil
                 return
             }
         }
 
-        guard let engine = countdownHapticsEngine else { return }
+        guard let engine = hapticsEngine else { return }
 
         do {
             let pattern: CHHapticPattern
@@ -353,6 +402,8 @@ extension SixAxisJoystick {
             try player.start(atTime: 0)
         } catch {
             logger.error("Failed to play controller haptic: \(String(describing: error))")
+            // The engine may have been stopped by the system; the next pulse starts a new one.
+            releaseHapticsEngine()
         }
     }
 
@@ -378,13 +429,7 @@ extension SixAxisJoystick {
             try? await Task.sleep(for: .seconds(last.duration))
         }
         // After finishing the sequence, stop and release the engine
-        do {
-            try await countdownHapticsEngine?.stop()
-        } catch {
-            logger.debug(
-                "Failed to stop haptics engine after sequence: \(String(describing: error))")
-        }
-        countdownHapticsEngine = nil
+        releaseHapticsEngine()
     }
 }
 

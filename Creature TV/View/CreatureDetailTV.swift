@@ -120,39 +120,13 @@ struct CreatureDetail: View {
 
     func toggleStreaming() {
         Task {
-            let appStateActivity = await AppState.shared.getCurrentActivity
-            logger.info("Toggling streaming - current activity: \(appStateActivity.description)")
-
-            // The AppState transitions below flow back to the UI through ConsoleStore, so
-            // there's no local activity state to mirror.
-            if appStateActivity == .streaming {
-                // Stop streaming
-                let result = await creatureManager.stopStreaming()
-                switch result {
-                case .success:
-                    logger.debug("Successfully stopped streaming")
-                    await AppState.shared.setCurrentActivity(.idle)
-                case .failure(let error):
-                    logger.warning("Unable to stop streaming: \(error)")
-                }
-            } else if appStateActivity == .idle || appStateActivity == .connectingToServer {
-                // Start streaming
-                await AppState.shared.setCurrentActivity(.streaming)
-                let result = await creatureManager.startStreamingToCreature(creatureId: creature.id)
-                switch result {
-                case .success(let message):
-                    logger.info("Streaming started: \(message)")
-                case .failure(let error):
-                    logger.warning("Unable to start streaming: \(error)")
-                    // Revert state on failure
-                    await AppState.shared.setCurrentActivity(.idle)
-                }
-            } else {
-                errorAlert = ErrorAlert(
-                    title: "Server Error",
-                    message:
-                        "Unable to start streaming while in the \(appStateActivity.description) state"
-                )
+            // The same live-control toggle the Console's detail screen and storyboards use, so
+            // the stream lifecycle (and its idle stop, #326) lives in one place. The activity
+            // change flows back to the UI through ConsoleStore.
+            if case .refused(let message) = await creatureManager.toggleStreaming(
+                to: creature.id)
+            {
+                errorAlert = ErrorAlert(title: "Live Control", message: message)
             }
         }
     }
