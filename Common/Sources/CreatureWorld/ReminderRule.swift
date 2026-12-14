@@ -73,14 +73,6 @@ actor ReminderRule {
                 continue
             }
             let reminder = try await facts.currentFacts(subjectID: fact.subjectID, at: now)
-            func text(_ predicate: String) -> String? {
-                if case .string(let value)? = reminder.first(where: { $0.predicate == predicate })?
-                    .value
-                {
-                    return value
-                }
-                return nil
-            }
             guard
                 reminder.first(where: { $0.predicate == "reminder.completed" })?.value
                     != .bool(true)
@@ -91,8 +83,9 @@ actor ReminderRule {
             guard dueAt <= now, now <= dueAt.addingTimeInterval(window) else { continue }
             due.append(
                 Due(
-                    reminder: fact.subjectID, title: text("reminder.title") ?? "a reminder",
-                    list: text("reminder.list") ?? "", dueAt: dueAt, allDay: allDay))
+                    reminder: fact.subjectID,
+                    title: reminder.text("reminder.title") ?? "a reminder",
+                    list: reminder.text("reminder.list") ?? "", dueAt: dueAt, allDay: allDay))
         }
         for item in due {
             let key = "\(item.reminder.rawValue):\(WorldJSON.timestamp(item.dueAt))"

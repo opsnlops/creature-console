@@ -53,6 +53,21 @@ struct CharacterSessionTests {
         #expect(await announced.types.count == 2)
     }
 
+    @Test("Only newly expired sessions count as sweep actions and announce logout once")
+    func sweepCounts() async throws {
+        let (service, announced, clock) = makeService(lifetime: 30)
+        _ = try await service.login(
+            beaky, CharacterLoginRequest(regionID: home, instance: fuzzball))
+        #expect(try await service.sweepExpired() == 0)
+        try await clock.advance(by: 30)
+        #expect(try await service.sweepExpired() == 1)
+        #expect(try await service.sweepExpired() == 0)
+        #expect(
+            await announced.types == [
+                CharacterSessionService.loginEventType, CharacterSessionService.logoutEventType,
+            ])
+    }
+
     @Test("The same mind logging in again renews; logging into another region moves it")
     func renewalAndRegionMove() async throws {
         let (service, _, clock) = makeService()

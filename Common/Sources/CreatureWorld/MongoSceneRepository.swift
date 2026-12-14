@@ -17,7 +17,8 @@ struct MongoSceneRepository: SceneRepository, Sendable {
     func save(_ scene: Scene) async throws {
         var document = try BSONEncoder().encode(scene)
         document["_id"] = scene.sceneID.rawValue
-        try await scenes.upsert(document, where: ["_id": scene.sceneID.rawValue])
+        let reply = try await scenes.upsert(document, where: ["_id": scene.sceneID.rawValue])
+        try MongoWriteError.checkWrite(reply)
     }
 
     func openScenes(in regionID: EntityID) async throws -> [Scene] {
@@ -40,9 +41,11 @@ struct MongoSceneRepository: SceneRepository, Sendable {
 
     func recentScenes(limit: Int) async throws -> [Scene] {
         precondition(limit > 0)
-        return try await scenes.find(as: Scene.self)
-            .sort(["opened_at": -1, "_id": -1])
-            .limit(limit)
-            .drain()
+        return try await WorldBackgroundCheck.floors.read {
+            try await scenes.find(as: Scene.self)
+                .sort(["opened_at": -1, "_id": -1])
+                .limit(limit)
+                .drain()
+        }
     }
 }

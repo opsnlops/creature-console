@@ -331,6 +331,38 @@ struct FactRepository: Sendable {
         return try documents.map(decode)
     }
 
+    /// Read complete groups for the bounded list of rule candidates. Preserve
+    /// the oldest-first preference of currentFacts(subjectID:at:). Never act on
+    /// a truncated group: an omitted end or update changes the rule's decision.
+    func ruleParts(about subjects: [EntityID], predicates: Set<String>, at now: Date)
+        async throws -> [EntityID: [Fact]]
+    {
+        var remaining = Array(Set(subjects))[...]
+        var parts: [EntityID: [Fact]] = [:]
+        while !remaining.isEmpty {
+            // IDs have no fixed length. Keep even unusually long ones out of
+            // oversized $in commands, allowing room for BSON keys and filters.
+            var bytes = 0
+            let batch = remaining.prefix { id in
+                bytes += id.rawValue.utf8.count + 16
+                return bytes <= 8 * 1_024 * 1_024
+            }
+            guard !batch.isEmpty else { throw RuleSubjectTooLarge() }
+            let maximum = max(500, batch.count * predicates.count * 2)
+            let rows = try await currentFacts(
+                about: Array(batch), predicates: predicates, limit: maximum + 1, at: now)
+            guard rows.count <= maximum else { throw TooManyRuleParts() }
+            for row in rows.reversed() {
+                parts[row.subjectID, default: []].append(row)
+            }
+            remaining = remaining.dropFirst(batch.count)
+        }
+        return parts
+    }
+
+    private struct RuleSubjectTooLarge: Error {}
+    private struct TooManyRuleParts: Error {}
+
     /// The predicate half of a query for a family of facts, less the excluded kinds; nil when
     /// it narrows nothing.
     static func predicateFilter(family: Family, excluding predicates: Set<String>) -> Document? {

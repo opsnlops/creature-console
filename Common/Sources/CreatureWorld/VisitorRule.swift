@@ -31,7 +31,6 @@ actor VisitorRule {
 
     /// Words that make a location the house: empty, or containing one of these.
     let atHome: [String]
-    private let facts: FactRepository
     private let accept: @Sendable (WorldEventEnvelope) async throws -> Void
     /// The visitor facts this rule cast, by event entity, so a cancelled or moved event's
     /// visitor is taken back rather than left standing.
@@ -44,43 +43,28 @@ actor VisitorRule {
     }
 
     init(
-        atHome: [String], facts: FactRepository,
+        atHome: [String],
         accept: @escaping @Sendable (WorldEventEnvelope) async throws -> Void
     ) {
         self.atHome = atHome.map { $0.lowercased() }
-        self.facts = facts
         self.accept = accept
     }
 
     /// One pass: cast the visitors the calendar now implies, take back the ones it no longer
     /// does. Returns the visitors in force.
     @discardableResult
-    func sweep(now: Date) async throws -> [EntityID: Visitor] {
-        let starts = try await facts.currentFacts(
-            about: [], predicate: "calendar.starts_at", limit: 500, at: now)
+    func sweep(_ calendar: CalendarSweep) async throws -> [EntityID: Visitor] {
+        let now = calendar.now
         var wanted: [EntityID: Visitor] = [:]
-        for start in starts {
-            guard case .string(let raw) = start.value, let startsAt = WorldJSON.date(from: raw),
-                startsAt <= now.addingTimeInterval(Self.horizon)
+        for event in calendar.entries {
+            guard let until = event.visitorUntil, let parts = calendar.details[event.id],
+                let with = parts.text("calendar.with").flatMap(EntityID.init(rawValue:)),
+                with.rawValue.hasPrefix("person:"),
+                CalendarSweep.isAtHome(parts.text("calendar.location"), matching: atHome)
             else { continue }
-            let event = try await facts.currentFacts(subjectID: start.subjectID, at: now)
-            let value = { (predicate: String) -> String? in
-                if case .string(let text)? = event.first(where: { $0.predicate == predicate })?
-                    .value
-                {
-                    return text
-                }
-                return nil
-            }
-            guard let with = value("calendar.with").flatMap(EntityID.init(rawValue:)),
-                with.rawValue.hasPrefix("person:")
-            else { continue }
-            let endsAt = value("calendar.ends_at").flatMap(WorldJSON.date(from:)) ?? startsAt
-            let until = endsAt.addingTimeInterval(Self.lingerAfterEnd)
-            guard until > now, isAtHome(value("calendar.location")) else { continue }
-            let when = value("calendar.when") ?? WorldJSON.timestamp(startsAt)
-            let title = value("calendar.title") ?? ""
-            wanted[start.subjectID] = Visitor(
+            let when = parts.text("calendar.when") ?? WorldJSON.timestamp(event.start)
+            let title = parts.text(WorldFacts.calendarTitle) ?? ""
+            wanted[event.id] = Visitor(
                 person: with, value: title.isEmpty ? when : "\(when), \(title)", until: until)
         }
         for (event, visitor) in wanted where cast[event] != visitor {
@@ -98,13 +82,6 @@ actor VisitorRule {
             cast[event] = nil
         }
         return wanted
-    }
-
-    private func isAtHome(_ location: String?) -> Bool {
-        guard let location = location?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-            !location.isEmpty
-        else { return true }
-        return atHome.contains { location.contains($0) }
     }
 
     private func given(

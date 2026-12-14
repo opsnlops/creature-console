@@ -1,3 +1,11 @@
+creature-cli (2.113.1+world0.76.4+house0.10.5+gateway0.2.5+body0.2.7) unstable; urgency=medium
+
+  * creature-world batches calendar and order reads and samples routine
+    background checks. Keep failures, slow checks, expirations and
+    recoveries visible. Check MongoDB scene write acknowledgements.
+
+ -- April White <april@creature.engineering>  Sun, 13 Dec 2026 16:19:51 -0800
+
 creature-cli (2.113.1+world0.76.3+house0.10.5+gateway0.2.5+body0.2.7) unstable; urgency=medium
 
   * creature-agent and creature-world sample one percent of healthy

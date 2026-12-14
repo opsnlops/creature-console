@@ -6,6 +6,7 @@ import ServiceLifecycle
 import WorldCore
 
 struct MongoWorldPersistenceConnection: Sendable {
+    let id = UUID()
     let acceptEvent: @Sendable (WorldEventEnvelope) async throws -> WorldEventAcceptance
     let events: @Sendable (Int64, Int) async throws -> WorldEventPage
     let currentFacts: @Sendable (EntityID?, String?, FactID?, Int) async throws -> WorldFactPage
@@ -13,7 +14,7 @@ struct MongoWorldPersistenceConnection: Sendable {
     let snapshot: @Sendable (Int) async throws -> WorldSnapshot
     let subscribe: @Sendable () async throws -> WorldDeltaStream
     let finishSubscriptions: @Sendable () async -> Void
-    let isHealthy: @Sendable () async -> Bool
+    let isHealthy: @Sendable () async throws -> Bool
     let recoverTimers: @Sendable () async throws -> Void
     let scheduleTimer: @Sendable (WorldTimer) async throws -> Void
     let cancelTimer: @Sendable (TimerID) async throws -> Bool
@@ -214,18 +215,21 @@ struct MongoWorldPersistenceConnection: Sendable {
         let sessionSweeper = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled else { break }
                 do {
-                    try await sessionService.sweepExpired()
+                    try await WorldBackgroundCheck.sessions.run {
+                        try await sessionService.sweepExpired()
+                    }
                 } catch {
                     logger.warning(
                         "Could not sweep expired character sessions",
-                        metadata: ["error": "\(error)"])
+                        metadata: ["error.type": "\(type(of: error))"])
                 }
             }
         }
         // The calendar's rule: an event at the house with a person April knows, within a day, is
         // a visitor expected - the same fact April casts by saying so.
-        let visitorRule = VisitorRule(atHome: calendar.atHome, facts: persistence.facts) {
+        let visitorRule = VisitorRule(atHome: calendar.atHome) {
             _ = try await world.accept($0)
         }
         // And the orders' rule: out for delivery is a delivery expected at the house today,
@@ -247,16 +251,31 @@ struct MongoWorldPersistenceConnection: Sendable {
         let visitorSweeper = Task {
             while !Task.isCancelled {
                 do {
-                    try await visitorRule.sweep(now: await clock.now)
+                    let now = await clock.now
+                    let snapshot = try await WorldBackgroundCheck.calendar.snapshot {
+                        try await CalendarSweep.load(
+                            facts: persistence.facts, now: now, departures: departures)
+                    }
+                    try await visitorRule.sweep(snapshot)
+                    try await departureRule.sweep(snapshot)
+                } catch {
+                    logger.warning(
+                        "Could not sweep the calendar",
+                        metadata: ["error.type": "\(type(of: error))"])
+                }
+                do {
                     try await deliveryRule.sweep(now: await clock.now)
-                    // And the orders the mail has finished with become history (#234).
-                    try await deliveryRule.settle(now: await clock.now)
-                    try await departureRule.sweep(now: await clock.now)
+                } catch {
+                    logger.warning(
+                        "Could not sweep the orders",
+                        metadata: ["error.type": "\(type(of: error))"])
+                }
+                do {
                     try await reminderRule.sweep(now: await clock.now)
                 } catch {
                     logger.warning(
-                        "Could not read the calendar or the orders",
-                        metadata: ["error": "\(error)"])
+                        "Could not sweep reminders",
+                        metadata: ["error.type": "\(type(of: error))"])
                 }
                 try? await Task.sleep(for: .seconds(60))
             }
@@ -450,7 +469,9 @@ struct MongoWorldPersistenceConnection: Sendable {
         let floorSweeper = Task {
             while !Task.isCancelled {
                 do {
-                    let swept = try await sceneService.sweepLapsedFloors()
+                    let swept = try await WorldBackgroundCheck.floors.run {
+                        try await sceneService.sweepLapsedFloors()
+                    }
                     if swept > 0 {
                         logger.warning(
                             "Moved on scene floors whose timers were lost",
@@ -458,7 +479,8 @@ struct MongoWorldPersistenceConnection: Sendable {
                     }
                 } catch {
                     logger.warning(
-                        "Could not sweep lapsed scene floors", metadata: ["error": "\(error)"])
+                        "Could not sweep lapsed scene floors",
+                        metadata: ["error.type": "\(type(of: error))"])
                 }
                 try? await Task.sleep(for: .seconds(30))
             }
@@ -567,7 +589,7 @@ struct MongoWorldPersistenceConnection: Sendable {
         }
         subscribe = { try await world.subscribe() }
         finishSubscriptions = { await world.finishSubscriptions() }
-        isHealthy = { await persistence.isHealthy() }
+        isHealthy = { try await persistence.isHealthy() }
         recoverTimers = {
             try await timerScheduler.recover()
             // The world's own catalogue of what its predicates mean, for any the store lacks.
@@ -830,7 +852,7 @@ struct MongoWorldPersistenceConnection: Sendable {
             throw WorldAPIError.databaseUnavailable
         },
         finishSubscriptions: @escaping @Sendable () async -> Void = {},
-        isHealthy: @escaping @Sendable () async -> Bool,
+        isHealthy: @escaping @Sendable () async throws -> Bool,
         recoverTimers: @escaping @Sendable () async throws -> Void = {},
         scheduleTimer: @escaping @Sendable (WorldTimer) async throws -> Void = { _ in },
         cancelTimer: @escaping @Sendable (TimerID) async throws -> Bool = { _ in false },
@@ -1093,16 +1115,32 @@ actor MongoWorldPersistenceProvider {
         }
     }
 
-    func isHealthy() async -> Bool {
+    func isHealthy(periodic: Bool = false) async -> Bool {
         guard let connection else { return false }
-        guard await connection.isHealthy() else {
-            logger.warning("MongoDB health check failed; persistence is unavailable")
-            await connection.shutdown()
+        do {
+            if periodic {
+                try await WorldBackgroundCheck.database.run {
+                    let healthy = try await WorldBackgroundCheck.database.read(connection.isHealthy)
+                    guard healthy else { throw MissingSchemaVersion() }
+                    return 0
+                }
+            } else if try await !connection.isHealthy() {
+                throw MissingSchemaVersion()
+            }
+            return self.connection?.id == connection.id
+        } catch {
+            logger.warning(
+                "MongoDB health check failed, persistence is unavailable",
+                metadata: ["error.type": "\(type(of: error))"])
+            // A concurrent probe may have retired this connection already.
+            guard self.connection?.id == connection.id else { return false }
             self.connection = nil
+            await connection.shutdown()
             return false
         }
-        return true
     }
+
+    private struct MissingSchemaVersion: Error {}
 
     func shutdown() async {
         await conversationUpdates.finish()
@@ -2035,11 +2073,7 @@ struct PresentWorldKnowledge: WorldKnowledgeProviding {
     private func knownOrders(at now: Date) async throws -> [WorldMentions.Known] {
         try await facts.currentFacts(about: [], predicate: "order.items", limit: 500, at: now)
             .map { fact in
-                var words: [String] = []
-                if case .array(let items) = fact.value {
-                    words = items.compactMap { if case .string(let s) = $0 { s } else { nil } }
-                }
-                return WorldMentions.Known(entityID: fact.subjectID, words: words)
+                WorldMentions.Known(entityID: fact.subjectID, words: fact.stringValues)
             }
     }
 
@@ -2197,7 +2231,7 @@ struct MongoWorldPersistenceService: Service, Sendable {
             interval: retryInterval,
             operation: {
                 await provider.connectIfNeeded()
-                _ = await provider.isHealthy()
+                _ = await provider.isHealthy(periodic: true)
             },
             shutdown: {
                 await provider.shutdown()

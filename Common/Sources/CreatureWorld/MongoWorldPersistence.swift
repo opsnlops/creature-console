@@ -139,13 +139,9 @@ struct MongoWorldPersistence: Sendable {
         }
     }
 
-    func isHealthy() async -> Bool {
-        do {
-            return try await database[MongoWorldCollection.schemaMigrations]
-                .findOne(["_id": MongoWorldMigrator.currentVersion]) != nil
-        } catch {
-            return false
-        }
+    func isHealthy() async throws -> Bool {
+        try await database[MongoWorldCollection.schemaMigrations]
+            .findOne(["_id": MongoWorldMigrator.currentVersion]) != nil
     }
 }
 

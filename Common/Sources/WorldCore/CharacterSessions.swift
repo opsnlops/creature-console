@@ -292,7 +292,9 @@ public actor CharacterSessionService {
 
     /// Marks sessions whose heartbeat stopped as expired and announces their logout, so the
     /// world's facts about who is present do not outlive the mind. Meant to run periodically.
-    public func sweepExpired() async throws {
+    @discardableResult
+    public func sweepExpired() async throws -> Int {
+        var expiredCount = 0
         let now = await clock.now
         for session in try await repository.latestSessions()
         where session.state == .active && session.expiresAt <= now {
@@ -301,7 +303,9 @@ public actor CharacterSessionService {
             expired.endedAt = session.expiresAt
             try await repository.save(expired)
             try await announce(makeEvent(Self.logoutEventType, session: expired, at: now))
+            expiredCount += 1
         }
+        return expiredCount
     }
 
     /// Every character's most recent session, with lapsed ones reported as expired.
