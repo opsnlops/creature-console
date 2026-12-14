@@ -83,6 +83,10 @@ extension CreatureServerClient {
             headers["Host"] = "\(serverHostname):\(serverPort)"
         }
 
+        if let userAgent {
+            headers["User-Agent"] = userAgent
+        }
+
         // Create the websocket client
         webSocketClient = WebSocketClient(url: url, messageProcessor: processor, headers: headers)
         await webSocketClient?.connect()

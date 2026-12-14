@@ -52,8 +52,11 @@ public func bootstrapLocalLogging(_ factory: @escaping @Sendable (String) -> any
 ///
 /// `durationHistogramBuckets` sets the bucket bounds of named duration histograms (a Swift
 /// Metrics `Timer` by label) - the GenAI conventions give their own, in seconds.
+///
+/// `serviceVersion` becomes the `service.version` resource attribute on every span, log and
+/// metric, so Honeycomb can tell one release from the next.
 package func bootstrapObservability(
-    serviceName: String, exportOTLP: Bool = true,
+    serviceName: String, serviceVersion: String? = nil, exportOTLP: Bool = true,
     durationHistogramBuckets: [String: [Duration]] = [:]
 ) throws -> [any Service] {
     let hasEndpoint =
@@ -69,6 +72,7 @@ package func bootstrapObservability(
 
     return try bootstrapOTLP(
         serviceName: serviceName, exporter: nil,
+        resourceAttributes: serviceVersion.map { ["service.version": $0] } ?? [:],
         localLog: { StreamLogHandler.standardError(label: $0) },
         durationHistogramBuckets: durationHistogramBuckets)
 }
@@ -152,6 +156,17 @@ private func bootstrapOTLP(
         return config
     }
 
+    // The OTLP log exporter comes first, before any tracer is installed. AsyncHTTPClient takes
+    // `InstrumentationSystem.tracer` when the exporter's HTTP client is configured; built after
+    // the bootstrap below, the log exporter traced its own uploads, a root `POST` span to
+    // /v1/logs for every batch it sent (#334). The trace and metric exporters are built inside
+    // that bootstrap, before it installs the tracer, so they never did.
+    let loggingBackend = try OTel.makeLoggingBackend(
+        configuration: configured {
+            $0.traces.enabled = false
+            $0.metrics.enabled = false
+        })
+
     // Only World needs to keep MongoKitten's nested spans under the caller’s sampling decision.
     // Install the same SDK backends there with a task-scoped tracing adapter.
     let configuration = configured { $0.logs.enabled = false }
@@ -165,13 +180,6 @@ private func bootstrapOTLP(
     } else {
         services.append(try OTel.bootstrap(configuration: configuration))
     }
-
-    // Get the OTLP log exporter separately so we can combine it with local output.
-    let loggingBackend = try OTel.makeLoggingBackend(
-        configuration: configured {
-            $0.traces.enabled = false
-            $0.metrics.enabled = false
-        })
 
     // MultiplexLogHandler keeps the local log (stderr and journald for a service, the unified
     // log for an app) while also exporting structured logs to Honeycomb via OTLP. Guarded so a

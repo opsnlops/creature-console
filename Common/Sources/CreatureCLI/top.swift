@@ -35,7 +35,7 @@ struct CreatureCLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "A utility for interacting with the Creature Server",
         discussion: "A tool for interacting and testing the Creature Server from the command line",
-        version: "2.113.2",
+        version: "2.113.3",
         subcommands: [
             Animations.self, Creatures.self, Debug.self, Dialog.self, Exchanges.self,
             Fixtures.self, Metrics.self, Network.self, Playlists.self, Sounds.self, Stages.self,
@@ -56,6 +56,8 @@ func formatNumber(_ number: UInt64) -> String {
 func getServer(config: GlobalOptions) -> CreatureServerClient {
 
     let server = CreatureServerClient()
+    server.userAgent = CreatureServerClient.userAgent(
+        service: "creature-cli", version: CreatureCLI.configuration.version)
     server.serverPort = config.port
     server.serverHostname = config.host
     server.useTLS = !config.insecure

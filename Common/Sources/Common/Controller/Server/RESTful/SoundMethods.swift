@@ -105,7 +105,7 @@ extension CreatureServerClient {
         else {
             return .failure(.serverError("unable to make base URL"))
         }
-        self.logger.debug("Using URL: \(url)")
+        self.logger.trace("Using URL: \(url)")
 
         let result = await sendBinaryDataResponse(
             url,

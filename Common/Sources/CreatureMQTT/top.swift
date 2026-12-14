@@ -1,6 +1,7 @@
 import ArgumentParser
 import Common
 import Foundation
+import Logging
 
 struct GlobalOptions: ParsableArguments {
     @Option(help: "The port to connect to")
@@ -76,7 +77,7 @@ struct CreatureMQTT: AsyncParsableCommand {
         abstract: "Bridge Creature websocket events into MQTT",
         discussion:
             "Subscribes to the Creature websocket API and republishes incoming messages to an MQTT broker for Home Assistant.",
-        version: "2.113.2",
+        version: "2.113.3",
         subcommands: [Bridge.self],
         defaultSubcommand: Bridge.self,
         helpNames: .shortAndLong
@@ -84,10 +85,14 @@ struct CreatureMQTT: AsyncParsableCommand {
 }
 
 
-/// Creates a fully configured server object
-func getServer(config: GlobalOptions) -> CreatureServerClient {
+/// Creates a fully configured server object, logging at `logLevel` - the level this program
+/// was started with, since what the client logs is exported to Honeycomb.
+func getServer(config: GlobalOptions, logLevel: Logger.Level) -> CreatureServerClient {
 
     let server = CreatureServerClient()
+    server.logLevel = logLevel
+    server.userAgent = CreatureServerClient.userAgent(
+        service: "creature-mqtt", version: CreatureMQTT.configuration.version)
     server.serverPort = config.port
     server.serverHostname = config.host
     server.useTLS = !config.insecure
