@@ -370,11 +370,16 @@ struct HousePresenceTests {
     "The story behind the facts",
     .enabled(if: mongoTestURI != nil, "Set MONGODB_TEST_URI to run MongoDB integration tests"))
 struct RecentHappeningsTests {
+    // These events belong to fixed calendar days. MongoDB expires them from
+    // occurredAt using its real clock, even when a test uses ManualWorldClock.
+    // Keep both story and measurement fixtures alive through the assertions.
+    private let historicalEvents = RetentionPolicy(eventDays: 36_500, cheapEventDays: 36_500)
+
     @Test("A mind is told what just happened around its region's places, in order, in words")
     func happeningsAroundTheRegion() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "happenings-tests"))
+            to: uri, logger: .init(label: "happenings-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let region = try EntityID(validating: "region:\(suffix)")
@@ -459,7 +464,7 @@ struct RecentHappeningsTests {
     func dayDigest() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-tests"))
+            to: uri, logger: .init(label: "digest-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let conversation = try ConversationID(validating: "conversation:digest-\(suffix)")
@@ -515,7 +520,7 @@ struct RecentHappeningsTests {
     func dayDigestLearned() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-learned-tests"))
+            to: uri, logger: .init(label: "digest-learned-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let conversation = try ConversationID(validating: "conversation:digest-\(suffix)")
@@ -626,7 +631,7 @@ struct RecentHappeningsTests {
     func dayDigestLeavesOutWorldOnlyKinds() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-world-only-tests"))
+            to: uri, logger: .init(label: "digest-world-only-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let conversation = try ConversationID(validating: "conversation:digest-\(suffix)")
@@ -688,7 +693,7 @@ struct RecentHappeningsTests {
     func dayEventsArePaged() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-paging-tests"))
+            to: uri, logger: .init(label: "digest-paging-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let place = try EntityID(validating: "place:paged-\(suffix)")
