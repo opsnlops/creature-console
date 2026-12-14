@@ -1,3 +1,12 @@
+creature-cli (2.113.2+world0.76.4+house0.10.5+gateway0.2.5+body0.2.7) unstable; urgency=medium
+
+  * creature-mqtt refreshes only the animation names that changed. A
+    spoken line no longer re-lists every stored animation, overlapping
+    refreshes are folded into one, and a failed list keeps the names
+    already known and is retried with the next invalidation (#333).
+
+ -- April White <april@creature.engineering>  Sun, 13 Dec 2026 19:36:52 -0800
+
 creature-cli (2.113.1+world0.76.4+house0.10.5+gateway0.2.5+body0.2.7) unstable; urgency=medium
 
   * creature-world batches calendar and order reads and samples routine

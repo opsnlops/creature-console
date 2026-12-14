@@ -3,7 +3,7 @@ import Foundation
 import NIOConcurrencyHelpers
 
 /// Resolves human-friendly topic components for creatures, preferring names over IDs.
-final class CreatureNameResolver: @unchecked Sendable {
+final class CreatureNameResolver: Sendable {
 
     private struct State {
         var cache: [CreatureIdentifier: String]

@@ -38,11 +38,13 @@ final class MQTTMessageProcessor: MessageProcessor {
     private let fetchCreatureName: @Sendable (CreatureIdentifier) async -> String?
     private let animationNameResolver: AnimationNameResolver
     private let fetchAnimationName:
-        @Sendable (AnimationIdentifier, ActivityReason?) async -> String?
+        @Sendable (AnimationIdentifier, ActivityReason?) async -> AnimationNameResolver.Found?
     /// The animation each creature's activity topic last said it was playing, by topic base: a
     /// name fetched later is published only while it still is (#267).
     private let playing = NIOLockedValueBox<[String: AnimationIdentifier]>([:])
-    private let reloadAnimationNames: @Sendable () async -> [AnimationIdentifier: String]
+    /// Lists one part of the animation names afresh, or `nil` if the list could not be had.
+    private let listAnimationNames:
+        @Sendable (AnimationNameResolver.Source) async -> [AnimationIdentifier: String]?
     private let lastPublished: NIOLockedValueBox<[String: String]>
     private let retainMessages: Bool
     private let messagesPublishedCounter = Counter(label: "creature_mqtt.messages.published")
@@ -59,8 +61,10 @@ final class MQTTMessageProcessor: MessageProcessor {
         animationNameResolver: AnimationNameResolver,
         fetchAnimationName:
             @escaping @Sendable (AnimationIdentifier, ActivityReason?) async ->
-            String?,
-        reloadAnimationNames: @escaping @Sendable () async -> [AnimationIdentifier: String],
+            AnimationNameResolver.Found?,
+        listAnimationNames:
+            @escaping @Sendable (AnimationNameResolver.Source) async -> [AnimationIdentifier:
+            String]?,
         retainMessages: Bool
     ) {
         self.mqttClient = mqttClient
@@ -70,7 +74,7 @@ final class MQTTMessageProcessor: MessageProcessor {
         self.fetchCreatureName = fetchCreatureName
         self.animationNameResolver = animationNameResolver
         self.fetchAnimationName = fetchAnimationName
-        self.reloadAnimationNames = reloadAnimationNames
+        self.listAnimationNames = listAnimationNames
         self.lastPublished = NIOLockedValueBox([:])
         self.retainMessages = retainMessages
 
@@ -200,14 +204,23 @@ final class MQTTMessageProcessor: MessageProcessor {
             publishDate(.now, components: base + ["timestamp"])
         }
 
+        // Only the list that changed is asked for again. The ad-hoc list changes with every
+        // spoken line, and the stored list costs the server a span per animation (#333).
+        let source: AnimationNameResolver.Source
         switch cacheInvalidation.cacheType {
-        case .animation, .adHocAnimationList:
-            Task { [animationNameResolver, reloadAnimationNames] in
-                let names = await reloadAnimationNames()
-                animationNameResolver.replaceAll(names)
-            }
+        case .animation:
+            source = .stored
+        case .adHocAnimationList:
+            source = .adHoc
         default:
-            break
+            return
+        }
+        // Off the ordered ingestion pipeline: a slow list must not hold up the messages
+        // behind it. A list that never loaded is asked for again too.
+        Task { [animationNameResolver, listAnimationNames] in
+            for list in animationNameResolver.sources(toRefreshAfter: source) {
+                await animationNameResolver.refresh(list) { await listAnimationNames(list) }
+            }
         }
     }
 

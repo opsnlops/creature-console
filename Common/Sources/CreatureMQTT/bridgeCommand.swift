@@ -66,8 +66,17 @@ extension CreatureMQTT {
             let server = getServer(config: globalOptions)
             let resolver = CreatureNameResolver(
                 initialNames: await preloadCreatureNames(from: server))
-            let animationResolver = AnimationNameResolver(
-                initialNames: await preloadAnimationNames(from: server))
+            var namesLogger = Logger(label: "io.opsnlops.creature-mqtt.animation-names")
+            namesLogger.logLevel = loggerLevel
+            let listAnimationNames:
+                @Sendable (AnimationNameResolver.Source) async -> [AnimationIdentifier: String]? =
+                    { [namesLogger] source in
+                        await animationNames(source, from: server, logger: namesLogger)
+                    }
+            let animationResolver = AnimationNameResolver()
+            for source in AnimationNameResolver.Source.allCases {
+                await animationResolver.refresh(source) { await listAnimationNames(source) }
+            }
             let fetcher: @Sendable (CreatureIdentifier) async -> String? = { id in
                 let result = try? await server.getCreature(creatureId: id)
                 switch result {
@@ -82,22 +91,18 @@ extension CreatureMQTT {
             // spoke, and the name stayed "-unknown-" (#267). The activity's reason says which
             // to ask first; the other is asked when the first has none.
             let fetchAnimationName:
-                @Sendable (AnimationIdentifier, ActivityReason?) async -> String? = { id, reason in
-                    let stored: @Sendable () async -> String? = {
-                        try? await server.getAnimation(animationId: id).get().metadata.title
+                @Sendable (AnimationIdentifier, ActivityReason?) async -> AnimationNameResolver
+                    .Found? = { id, reason in
+                        let spoken = reason == .adHoc || reason == .streaming
+                        let order: [AnimationNameResolver.Source] =
+                            spoken ? [.adHoc, .stored] : [.stored, .adHoc]
+                        for source in order {
+                            if let title = await animationTitle(id, in: source, from: server) {
+                                return AnimationNameResolver.Found(name: title, source: source)
+                            }
+                        }
+                        return nil
                     }
-                    let adHoc: @Sendable () async -> String? = {
-                        try? await server.getAdHocAnimation(animationId: id).get().metadata.title
-                    }
-                    let spoken = reason == .adHoc || reason == .streaming
-                    for lookup in spoken ? [adHoc, stored] : [stored, adHoc] {
-                        if let title = await lookup() { return title }
-                    }
-                    return nil
-                }
-            let reloadAnimationNames: @Sendable () async -> [AnimationIdentifier: String] = {
-                await preloadAnimationNames(from: server)
-            }
 
             let hiddenTypes = Set(hide)
             let allowedTypes = only.isEmpty ? nil : Set(only)
@@ -111,7 +116,7 @@ extension CreatureMQTT {
                 fetchCreatureName: fetcher,
                 animationNameResolver: animationResolver,
                 fetchAnimationName: fetchAnimationName,
-                reloadAnimationNames: reloadAnimationNames,
+                listAnimationNames: listAnimationNames,
                 retainMessages: mqttOptions.retain
             )
 
@@ -166,32 +171,51 @@ private func preloadCreatureNames(from server: CreatureServerClient) async -> [C
     let result = await server.getAllCreatures()
     switch result {
     case .success(let creatures):
-        return Dictionary(uniqueKeysWithValues: creatures.map { ($0.id, $0.name) })
+        return Dictionary(
+            creatures.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
     case .failure:
         return [:]
     }
 }
 
-private func preloadAnimationNames(from server: CreatureServerClient) async -> [AnimationIdentifier:
-    String]
-{
-    let storedAnimations: [AnimationIdentifier: String]
-    switch await server.listAnimations() {
-    case .success(let animations):
-        storedAnimations = Dictionary(uniqueKeysWithValues: animations.map { ($0.id, $0.title) })
-    case .failure:
-        storedAnimations = [:]
+/// One list of animation names: the stored animations or the ad-hoc ones (#333). `nil` when the
+/// server could not be asked, so the names already known are kept.
+private func animationNames(
+    _ source: AnimationNameResolver.Source, from server: CreatureServerClient, logger: Logger
+) async -> [AnimationIdentifier: String]? {
+    let named: Result<[(AnimationIdentifier, String)], ServerError>
+    switch source {
+    case .stored:
+        named = await server.listAnimations().map { $0.map { ($0.id, $0.title) } }
+    case .adHoc:
+        named = await server.listAdHocAnimations().map { $0.map { ($0.id, $0.metadata.title) } }
     }
-
-    let adHocAnimations: [AnimationIdentifier: String]
-    switch await server.listAdHocAnimations() {
-    case .success(let adHoc):
-        adHocAnimations = Dictionary(uniqueKeysWithValues: adHoc.map { ($0.id, $0.metadata.title) })
-    case .failure:
-        adHocAnimations = [:]
+    switch named {
+    case .success(let pairs):
+        return Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+    case .failure(let error):
+        logger.warning(
+            "Could not list animation names; keeping the ones already known",
+            metadata: [
+                "animation.list": "\(source.label)",
+                "error.message": "\(ServerError.detailedMessage(from: error))",
+            ])
+        return nil
     }
+}
 
-    return storedAnimations.merging(adHocAnimations) { current, _ in current }
+/// One animation's title, asked of the list it may be in. `nil` when that list does not have
+/// it, so the other may be asked.
+private func animationTitle(
+    _ id: AnimationIdentifier, in source: AnimationNameResolver.Source,
+    from server: CreatureServerClient
+) async -> String? {
+    switch source {
+    case .stored:
+        try? await server.getAnimation(animationId: id).get().metadata.title
+    case .adHoc:
+        try? await server.getAdHocAnimation(animationId: id).get().metadata.title
+    }
 }
 
 enum LogLevelOption: String, ExpressibleByArgument {
