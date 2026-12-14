@@ -152,7 +152,7 @@ private func bootstrapOTLP(
         return config
     }
 
-    // Only World needs to keep MongoKitten's nested spans under the renewal sample.
+    // Only World needs to keep MongoKitten's nested spans under the caller’s sampling decision.
     // Install the same SDK backends there with a task-scoped tracing adapter.
     let configuration = configured { $0.logs.enabled = false }
     var services: [any Service] = []
@@ -160,7 +160,7 @@ private func bootstrapOTLP(
         let metrics = try OTel.makeMetricsBackend(configuration: configuration)
         let traces = try OTel.makeTracingBackend(configuration: configuration)
         MetricsSystem.bootstrap(metrics.factory)
-        InstrumentationSystem.bootstrap(HeartbeatDatabaseTracer(base: traces.factory))
+        InstrumentationSystem.bootstrap(WorldDatabaseTracer(base: traces.factory))
         services += [metrics.service, traces.service]
     } else {
         services.append(try OTel.bootstrap(configuration: configuration))

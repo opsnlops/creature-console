@@ -1,5 +1,6 @@
 import Foundation
 import Logging
+import TestTracing
 import Testing
 import WorldCore
 
@@ -95,6 +96,47 @@ struct MongoWorldPersistenceProviderTests {
 
         #expect(!(await provider.isHealthy()))
         #expect(await shutdowns.value == 1)
+    }
+
+    @Test("A late periodic health failure cannot retire a replacement connection")
+    func staleHealthCheck() async throws {
+        let tracer = testTracer
+        let attempts = ConnectionAttemptCounter()
+        let probes = ConnectionAttemptCounter()
+        let shutdowns = ConnectionAttemptCounter()
+        let started = AsyncStream<Void>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        let provider = MongoWorldPersistenceProvider(
+            uri: CreatureWorldConfiguration.defaultMongoURI,
+            logger: Logger(label: "creature-world-provider-tests"),
+            connector: { _, _ in
+                let attempt = await attempts.increment()
+                return MongoWorldPersistenceConnection(
+                    isHealthy: {
+                        if attempt > 1 { return true }
+                        if await probes.increment() == 1 {
+                            started.continuation.finish()
+                            for await _ in resume.stream {}
+                            throw TestConnectionError.unavailable
+                        }
+                        return false
+                    },
+                    shutdown: { _ = await shutdowns.increment() })
+            })
+        await provider.connectIfNeeded()
+        let late = Task { await provider.isHealthy(periodic: true) }
+        for await _ in started.stream {}
+        #expect(!(await provider.isHealthy()))
+        await provider.connectIfNeeded()
+        resume.continuation.finish()
+        #expect(!(await late.value))
+        #expect(await provider.isHealthy())
+        #expect(await shutdowns.value == 1)
+        #expect(
+            tracer.finishedSpans.contains {
+                $0.operationName == "world.mongodb.health" && $0.status?.code == .error
+                    && $0.attributes.get("error.type") == .string("TestConnectionError")
+            })
     }
 
     @Test("Accepted conversation items wake matching subscribers")

@@ -21,22 +21,15 @@ package struct HeartbeatTrace {
         sampled = prefix % 100 == 0
     }
 
-    /// Without a parent MongoKitten starts three independent sampled roots per
-    /// renewal. Give its work the selected server span or a local, unsampled
-    /// W3C context. The handler still observes throws and reports them outside
-    /// this scope, even when the database spans themselves were suppressed.
-    @TaskLocal static var databaseParent: ServiceContext?
-
     package func withDatabaseTracing<T: Sendable>(
         serverSpan: (any Span)?, operation: @Sendable () async throws -> T
     ) async rethrows -> T {
         if let serverSpan {
-            return try await ServiceContext.$current.withValue(
-                serverSpan.context, operation: operation)
+            return try await ServiceContext.$current.withValue(serverSpan.context) {
+                try await operation()
+            }
         }
-        let token = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
-        let parent = serviceContext(traceparent: "00-\(token)-\(token.suffix(16))-00")
-        return try await Self.$databaseParent.withValue(parent, operation: operation)
+        return try await WorldDatabaseTracing.withoutSpans(operation)
     }
 
     package func finish(
@@ -63,45 +56,8 @@ package struct HeartbeatTrace {
             // swift-otel otherwise formats the raw error, which can include a
             // rejected session ID or response body. Retain the type and HTTP status.
             if let error {
-                let type = String(describing: Swift.type(of: error))
-                span.attributes["error.type"] = type
-                span.recordError(error, attributes: ["exception.message": .string(type)])
+                recordSanitizedError(error, on: span)
             }
         }
-    }
-}
-
-/// World only. swift-otel's dropped span has a top-level context. MongoKitten
-/// explicitly passes that context to a nested Find, which otherwise escapes
-/// sampling as a new root. Keep the unsampled parent for the duration of this
-/// task's database call, including children that pass an explicit context.
-struct HeartbeatDatabaseTracer<Base: Tracer>: Tracer {
-    let base: Base
-
-    func startSpan<Instant: TracerInstant>(
-        _ operationName: String, context: @autoclosure () -> ServiceContext, ofKind kind: SpanKind,
-        at instant: @autoclosure () -> Instant, function: String, file fileID: String, line: UInt
-    ) -> Base.Span {
-        base.startSpan(
-            operationName, context: HeartbeatTrace.databaseParent ?? context(),
-            ofKind: kind, at: instant(), function: function, file: fileID, line: line)
-    }
-
-    func activeSpan(identifiedBy context: ServiceContext) -> Base.Span? {
-        base.activeSpan(identifiedBy: context)
-    }
-
-    func forceFlush() { base.forceFlush() }
-
-    func inject<I: Injector>(
-        _ context: ServiceContext, into carrier: inout I.Carrier, using injector: I
-    ) {
-        base.inject(context, into: &carrier, using: injector)
-    }
-
-    func extract<E: Extractor>(
-        _ carrier: E.Carrier, into context: inout ServiceContext, using extractor: E
-    ) {
-        base.extract(carrier, into: &context, using: extractor)
     }
 }

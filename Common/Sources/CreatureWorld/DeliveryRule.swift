@@ -27,40 +27,55 @@ actor DeliveryRule {
         self.accept = accept
     }
 
-    /// One pass over the orders. Returns the deliveries in force, by order.
+    /// Both decisions use the same status and last update. Read only the
+    /// fields needed here, preserving the two existing work limits.
     @discardableResult
-    func sweep(now: Date) async throws -> [EntityID: String] {
-        let statuses = try await facts.currentFacts(
-            about: [], predicate: "order.status", limit: 500, at: now)
+    func sweep(now: Date) async throws -> (deliveries: [EntityID: String], settled: [EntityID]) {
+        let (orders, details) = try await WorldBackgroundCheck.orders.snapshot { [facts] in
+            let statuses = try await facts.currentFacts(
+                about: [], predicate: WorldFacts.orderStatus, limit: 2_000, at: now)
+            let updates = try await facts.ruleParts(
+                about: statuses.map(\.subjectID), predicates: ["order.updated_at"], at: now)
+            let orders = statuses.enumerated().compactMap { index, status -> Order? in
+                guard case .string(let state) = status.value else { return nil }
+                let spoken = updates[status.subjectID]?.orderUpdatedAt ?? status.validFrom
+                // The date in the mail, not when the Bridge read it back.
+                let announce =
+                    index < 500 && (state == "out_for_delivery" || state == "delivered")
+                    && spoken > now.addingTimeInterval(-WorldKnowledgeLimits.recentOrderWindow)
+                return Order(status: status, state: state, spoken: spoken, announce: announce)
+            }
+            let details = try await facts.ruleParts(
+                about: orders.filter(\.announce).map(\.status.subjectID),
+                predicates: ["order.items", "order.merchant", "order.carrier"], at: now)
+            return (orders, details)
+        }
+        let deliveries = try await announce(orders, details: details, now: now)
+        let settled = try await settle(orders, now: now)
+        return (deliveries, settled)
+    }
+
+    private struct Order: Sendable {
+        let status: Fact
+        let state: String
+        let spoken: Date
+        let announce: Bool
+    }
+
+    private func announce(_ orders: [Order], details: [EntityID: [Fact]], now: Date)
+        async throws -> [EntityID: String]
+    {
         var inForce: [EntityID: String] = [:]
-        for status in statuses {
-            guard case .string(let state) = status.value,
-                state == "out_for_delivery" || state == "delivered"
-            else { continue }
-            let order = try await facts.currentFacts(subjectID: status.subjectID, at: now)
-            let text = { (predicate: String) -> String? in
-                if case .string(let value)? = order.first(where: { $0.predicate == predicate })?
-                    .value
-                {
-                    return value
-                }
-                return nil
-            }
-            // Fresh means the mail said so lately - not that the Bridge cast it lately: a
-            // June delivery read back in September is not at the door.
-            let spoken = text("order.updated_at").flatMap(WorldJSON.date(from:)) ?? status.validFrom
-            guard spoken > now.addingTimeInterval(-2 * 86_400) else { continue }
-            var items: [String] = []
-            if case .array(let values)? = order.first(where: { $0.predicate == "order.items" })?
-                .value
-            {
-                items = values.compactMap { if case .string(let s) = $0 { s } else { nil } }
-            }
+        for item in orders where item.announce {
+            let state = item.state
+            let status = item.status
+            let order = details[status.subjectID] ?? []
+            let items = order.orderItems
             let what =
                 items.isEmpty
-                ? "an order from \(text("order.merchant") ?? "somewhere")"
+                ? "an order from \(order.text("order.merchant") ?? "somewhere")"
                 : items.joined(separator: ", ")
-            let carrier = text("order.carrier").map { " (\($0))" } ?? ""
+            let carrier = order.text("order.carrier").map { " (\($0))" } ?? ""
             let key = "\(status.subjectID.rawValue):\(state)"
             let predicate: String
             let value: String
@@ -107,22 +122,13 @@ actor DeliveryRule {
     /// silent for two weeks. The order on 2026-09-14 that had the birds expecting a June DJI
     /// mic "tomorrow" was a `shipped` from June, still current in September. Returns the
     /// orders settled.
-    @discardableResult
-    func settle(now: Date) async throws -> [EntityID] {
-        let statuses = try await facts.currentFacts(
-            about: [], predicate: "order.status", limit: 2_000, at: now)
+    private func settle(_ orders: [Order], now: Date) async throws -> [EntityID] {
         var settled: [EntityID] = []
-        for status in statuses where status.subjectID.rawValue.hasPrefix("order:") {
-            guard settled.count < Self.maximumSettledPerSweep,
-                case .string(let state) = status.value
-            else { continue }
-            let order = try await facts.currentFacts(subjectID: status.subjectID, at: now)
-            let updated = order.first { $0.predicate == "order.updated_at" }
-            let spoken =
-                (updated.flatMap { fact -> Date? in
-                    if case .string(let raw) = fact.value { return WorldJSON.date(from: raw) }
-                    return nil
-                }) ?? status.validFrom
+        for order in orders where order.status.subjectID.rawValue.hasPrefix("order:") {
+            guard settled.count < Self.maximumSettledPerSweep else { break }
+            let status = order.status
+            let state = order.state
+            let spoken = order.spoken
             let age = now.timeIntervalSince(spoken)
             let reason: String
             if state == "delivered" {

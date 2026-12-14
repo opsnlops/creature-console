@@ -370,11 +370,16 @@ struct HousePresenceTests {
     "The story behind the facts",
     .enabled(if: mongoTestURI != nil, "Set MONGODB_TEST_URI to run MongoDB integration tests"))
 struct RecentHappeningsTests {
+    // These events belong to fixed calendar days. MongoDB expires them from
+    // occurredAt using its real clock, even when a test uses ManualWorldClock.
+    // Keep both story and measurement fixtures alive through the assertions.
+    private let historicalEvents = RetentionPolicy(eventDays: 36_500, cheapEventDays: 36_500)
+
     @Test("A mind is told what just happened around its region's places, in order, in words")
     func happeningsAroundTheRegion() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "happenings-tests"))
+            to: uri, logger: .init(label: "happenings-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let region = try EntityID(validating: "region:\(suffix)")
@@ -459,7 +464,7 @@ struct RecentHappeningsTests {
     func dayDigest() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-tests"))
+            to: uri, logger: .init(label: "digest-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let conversation = try ConversationID(validating: "conversation:digest-\(suffix)")
@@ -515,7 +520,7 @@ struct RecentHappeningsTests {
     func dayDigestLearned() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-learned-tests"))
+            to: uri, logger: .init(label: "digest-learned-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let conversation = try ConversationID(validating: "conversation:digest-\(suffix)")
@@ -626,7 +631,7 @@ struct RecentHappeningsTests {
     func dayDigestLeavesOutWorldOnlyKinds() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-world-only-tests"))
+            to: uri, logger: .init(label: "digest-world-only-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let conversation = try ConversationID(validating: "conversation:digest-\(suffix)")
@@ -688,7 +693,7 @@ struct RecentHappeningsTests {
     func dayEventsArePaged() async throws {
         let uri = try #require(mongoTestURI)
         let persistence = try await MongoWorldPersistence.connect(
-            to: uri, logger: .init(label: "digest-paging-tests"))
+            to: uri, logger: .init(label: "digest-paging-tests"), retention: historicalEvents)
         defer { Task { await persistence.cluster.disconnect() } }
         let suffix = UUID().uuidString.lowercased()
         let place = try EntityID(validating: "place:paged-\(suffix)")
@@ -791,6 +796,20 @@ struct RecentHappeningsTests {
                 validTo: now.addingTimeInterval(3_600), derivedFrom: [],
                 producer: FactProducer(kind: "bridge", id: "calendar", version: "1"))
         }
+        let long = try EntityID(validating: "event:long-\(suffix)")
+        let over = try EntityID(validating: "event:over-\(suffix)")
+        let missing = try EntityID(validating: "event:missing-\(suffix)")
+        let later = try EntityID(validating: "event:later-\(suffix)")
+        for id in [long, over, missing, later] {
+            let start = id == later ? now + 30 * 3_600 : now - 3 * 86_400
+            try await persistence.facts.save(
+                try fact(id, "calendar.starts_at", .string(WorldJSON.timestamp(start))))
+            try await persistence.facts.save(try fact(id, "calendar.title", .string("Details")))
+        }
+        try await persistence.facts.save(
+            try fact(long, "calendar.ends_at", .string(WorldJSON.timestamp(now + 60))))
+        try await persistence.facts.save(
+            try fact(over, "calendar.ends_at", .string(WorldJSON.timestamp(now - 7_200))))
         // Jesse at the house in three hours; the dentist across town, with nobody April knows.
         let starts = now.addingTimeInterval(3 * 3_600)
         for f in [
@@ -806,11 +825,19 @@ struct RecentHappeningsTests {
             try await persistence.facts.save(f)
         }
         let accepted = Accepted()
-        let rule = VisitorRule(atHome: ["home"], facts: persistence.facts) {
+        let rule = VisitorRule(atHome: ["home"]) {
             await accepted.note($0)
         }
         // The shared database holds other runs' calendars: judge this run's events only.
-        let visitors = try await rule.sweep(now: now)
+        let calendar = try await CalendarSweep.load(
+            facts: persistence.facts, now: now, departures: .init(horizonHours: 30))
+        #expect(calendar.entries.first { $0.id == long }?.visitorUntil == now + 60 + 7_200)
+        #expect(calendar.details[over] == nil)
+        #expect(calendar.details[missing] == nil)
+        let distant = try #require(calendar.entries.first { $0.id == later })
+        #expect(distant.visitorUntil == nil)
+        #expect(distant.considerDeparture)
+        let visitors = try await rule.sweep(calendar)
         #expect(visitors[visit]?.person == jesse)
         #expect(visitors[dentist] == nil)
         #expect(visitors[visit]?.value == "Thursday, September 17 at 2:00 PM, Deck boards")
@@ -820,10 +847,15 @@ struct RecentHappeningsTests {
         #expect(first.first?.payload["predicate"] == .string(WorldFacts.visitorExpected))
         #expect(first.first?.source.id == VisitorRule.sourceID)
         // The same calendar again: nothing more to say.
-        _ = try await rule.sweep(now: now + 60)
+        _ = try await rule.sweep(
+            CalendarSweep.load(facts: persistence.facts, now: now + 60, departures: .init()))
         #expect(await accepted.events.filter { $0.subjectIDs == [jesse] }.count == 1)
         // Two days earlier the visit is not yet a visitor, and the one cast is taken back.
-        #expect(try await rule.sweep(now: now - 2 * 86_400)[visit] == nil)
+        #expect(
+            try await rule.sweep(
+                CalendarSweep.load(
+                    facts: persistence.facts, now: now - 2 * 86_400, departures: .init()))[visit]
+                == nil)
         let last = await accepted.events.last { $0.subjectIDs == [jesse] }
         #expect(last?.payload["value"] == .null)
     }
@@ -901,7 +933,8 @@ struct RecentHappeningsTests {
             }
         }
         // Now: the fact is cast, nothing said yet (leave-by is 25 minutes out, heads-up is 20).
-        let inForce = try await rule.sweep(now: now)
+        let inForce = try await rule.sweep(
+            CalendarSweep.load(facts: persistence.facts, now: now, departures: .init()))
         #expect(inForce[training]?.leaveBy == starts.addingTimeInterval(-20 * 60))
         #expect(inForce[dinner] == nil)
         var events = await mine()
@@ -914,18 +947,22 @@ struct RecentHappeningsTests {
             Issue.record("no departure value")
         }
         // Six minutes on: inside the heads-up. The house speaks once.
-        _ = try await rule.sweep(now: now + 6 * 60)
+        _ = try await rule.sweep(
+            CalendarSweep.load(facts: persistence.facts, now: now + 6 * 60, departures: .init()))
         events = await mine()
         #expect(events.count == 2)
         #expect(events[1].type == HouseEvents.departureSoon)
-        _ = try await rule.sweep(now: now + 10 * 60)
+        _ = try await rule.sweep(
+            CalendarSweep.load(facts: persistence.facts, now: now + 10 * 60, departures: .init()))
         #expect(await mine().count == 2)
         // Leave-by itself: once more.
-        _ = try await rule.sweep(now: now + 26 * 60)
+        _ = try await rule.sweep(
+            CalendarSweep.load(facts: persistence.facts, now: now + 26 * 60, departures: .init()))
         events = await mine()
         #expect(events.count == 3)
         #expect(events[2].type == HouseEvents.departureNow)
-        _ = try await rule.sweep(now: now + 30 * 60)
+        _ = try await rule.sweep(
+            CalendarSweep.load(facts: persistence.facts, now: now + 30 * 60, departures: .init()))
         #expect(await mine().count == 3)
         // The words the birds read - the sky included, "leave ten early, it's pouring" - and
         // the occasion the house makes of them.
@@ -991,7 +1028,10 @@ struct RecentHappeningsTests {
             house: try EntityID(validating: "house:aprils-nest"), facts: persistence.facts,
             zone: TimeZone(identifier: "America/Los_Angeles")!
         ) { await accepted.note($0) }
-        let deliveries = try await rule.sweep(now: now)
+        let result = try await rule.sweep(now: now)
+        let deliveries = result.deliveries
+        #expect(result.settled.contains(stale))
+        #expect(!result.settled.contains(order))
         #expect(deliveries[order] == "\(word.capitalized) Kit ×4 (UPS), today")
         #expect(deliveries[stale] == nil)
         let mine = await accepted.events.filter { $0.subjectIDs.contains(order) }
@@ -1072,7 +1112,7 @@ struct RecentHappeningsTests {
             zone: TimeZone(identifier: "America/Los_Angeles")!
         ) { _ = try await world.accept($0) }
 
-        let settled = try await rule.settle(now: now)
+        let settled = try await rule.sweep(now: now).settled
         #expect(settled.contains(delivered))
         #expect(settled.contains(lost))
         #expect(!settled.contains(justDelivered))
@@ -1086,7 +1126,7 @@ struct RecentHappeningsTests {
                 try await persistence.facts.currentFacts(subjectID: id, at: now + 5).count == 3)
         }
         // Said once: the next pass finds nothing more to settle among these.
-        let again = try await rule.settle(now: now + 60)
+        let again = try await rule.sweep(now: now + 60).settled
         #expect(!again.contains(delivered) && !again.contains(lost))
     }
 

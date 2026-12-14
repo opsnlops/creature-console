@@ -104,37 +104,26 @@ actor DepartureRule {
 
     /// One pass. Returns the departures in force (their facts on the house).
     @discardableResult
-    func sweep(now: Date) async throws -> [EntityID: Departure] {
-        let starts = try await facts.currentFacts(
-            about: [], predicate: "calendar.starts_at", limit: 500, at: now)
-        let horizon = now.addingTimeInterval(TimeInterval(configuration.horizonHours) * 3_600)
+    func sweep(_ calendar: CalendarSweep) async throws -> [EntityID: Departure] {
+        let now = calendar.now
         var wanted: [EntityID: Departure] = [:]
-        for start in starts {
-            guard case .string(let raw) = start.value, let startsAt = WorldJSON.date(from: raw),
-                startsAt > now, startsAt <= horizon
-            else { continue }
-            let event = try await facts.currentFacts(subjectID: start.subjectID, at: now)
-            let text = { (predicate: String) -> String? in
-                if case .string(let value)? = event.first(where: { $0.predicate == predicate })?
-                    .value
-                {
-                    return value
-                }
-                return nil
-            }
-            let location = text("calendar.location") ?? ""
+        for entry in calendar.entries where entry.considerDeparture {
+            let startsAt = entry.start
+            let event = calendar.details[entry.id] ?? []
+            let location = event.text("calendar.location") ?? ""
             // At the house, or an all-day marker, is nowhere to go.
-            guard !isAtHome(location), text("calendar.all_day") == nil,
+            guard !CalendarSweep.isAtHome(location, matching: atHome),
+                event.text("calendar.all_day") == nil,
                 event.first(where: { $0.predicate == "calendar.all_day" })?.value != .bool(true)
             else { continue }
             let travel = TimeInterval(configuration.travelMinutes(to: location)) * 60
             let leaveBy = startsAt.addingTimeInterval(-travel)
-            let title = text("calendar.title") ?? "an appointment"
+            let title = event.text(WorldFacts.calendarTitle) ?? "an appointment"
             let where_ = Self.placeWords(location)
             let value =
                 "\(title)\(where_.isEmpty ? "" : " in \(where_)") at \(Self.clock(startsAt, zone: zone)); leaving by \(Self.clock(leaveBy, zone: zone)) makes it"
-            wanted[start.subjectID] = Departure(
-                event: start.subjectID, title: title, location: location, startsAt: startsAt,
+            wanted[entry.id] = Departure(
+                event: entry.id, title: title, location: location, startsAt: startsAt,
                 leaveBy: leaveBy, value: value)
         }
         // The facts: on the house, until the event starts.
@@ -181,12 +170,6 @@ actor DepartureRule {
             .first { $0.predicate == WorldFacts.personState }
         guard case .string(let value)? = state?.value else { return false }
         return value == PersonPresenceState.home.rawValue
-    }
-
-    private func isAtHome(_ location: String) -> Bool {
-        let lower = location.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !lower.isEmpty else { return true }
-        return atHome.contains { lower.contains($0) }
     }
 
     /// "5522 Freeland Avenue, Freeland, Washington 98249" → "Freeland": the town, when the

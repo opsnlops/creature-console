@@ -74,28 +74,19 @@ enum Household {
     /// Amazon driver was called April - the order went shipped to delivered with no "out for
     /// delivery" mail between, and the house counted only invited visitors.
     static func delivery(of order: [Fact], now: Date, zone: TimeZone) -> String? {
-        let text = { (predicate: String) -> String? in
-            if case .string(let value)? = order.first(where: { $0.predicate == predicate })?.value {
-                return value
-            }
-            return nil
-        }
-        let status = text(WorldFacts.orderStatus)
+        let status = order.text(WorldFacts.orderStatus)
         guard status != "delivered" else { return nil }
         let expected = order.first { $0.predicate == WorldFacts.orderExpected }
         let outToday =
             status == "out_for_delivery"
-            && (text("order.updated_at").flatMap(WorldJSON.date(from:))
+            && (order.orderUpdatedAt
                 ?? order.first { $0.predicate == WorldFacts.orderStatus }?.validFrom).map {
                     calendar(zone).isDate($0, inSameDayAs: now)
                 } == true
         guard outToday || expected.map({ expectedToday($0, now: now, zone: zone) }) == true
         else { return nil }
-        var items: [String] = []
-        if case .array(let values)? = order.first(where: { $0.predicate == "order.items" })?.value {
-            items = values.compactMap { if case .string(let s) = $0 { s } else { nil } }
-        }
-        let merchant = text("order.merchant") ?? "an order"
+        let items = order.orderItems
+        let merchant = order.text("order.merchant") ?? "an order"
         return items.isEmpty ? merchant : "\(merchant): \(items.joined(separator: ", "))"
     }
 

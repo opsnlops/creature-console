@@ -41,7 +41,7 @@ func heartbeatDatabaseParent() async throws {
     var context = ServiceContext.topLevel
     context[Marker.self] = "driver"
     let driver = context
-    let tracer = HeartbeatDatabaseTracer(base: NoOpTracer())
+    let tracer = WorldDatabaseTracer(base: NoOpTracer())
     let trace = HeartbeatTrace(
         id: try #require(UUID(uuidString: "00000001-0000-4000-8000-000000000001")))
     await trace.withDatabaseTracing(serverSpan: nil) {
