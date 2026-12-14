@@ -36,9 +36,9 @@ struct AnimationNameTests {
         let asked = NIOLockedValueBox(0)
         let answer = NIOLockedValueBox<String?>(nil)
         let resolved = NIOLockedValueBox<[String]>([])
-        let fetch: @Sendable (AnimationIdentifier) async -> String? = { _ in
+        let fetch: @Sendable (AnimationIdentifier) async -> AnimationNameResolver.Found? = { _ in
             asked.withLockedValue { $0 += 1 }
-            return answer.withLockedValue { $0 }
+            return answer.withLockedValue { $0 }.map { .init(name: $0, source: .adHoc) }
         }
         #expect(resolver.resolve(id: "speech-1", fetchIfMissing: fetch) == "-unknown-")
         #expect(try await eventually { asked.withLockedValue { $0 } == 1 })
@@ -64,9 +64,9 @@ struct AnimationNameTests {
             fetchCreatureName: { _ in nil }, animationNameResolver: AnimationNameResolver(),
             fetchAnimationName: { _, reason in
                 reasons.withLockedValue { $0.append(reason) }
-                return "Mango - 20:00 - packets on the wire"
+                return .init(name: "Mango - 20:00 - packets on the wire", source: .adHoc)
             },
-            reloadAnimationNames: { [:] }, retainMessages: false)
+            listAnimationNames: { _ in [:] }, retainMessages: false)
 
         await processor.processCreatureActivity(try activity("speech-2", reason: "ad_hoc"))
 
@@ -87,13 +87,13 @@ struct AnimationNameTests {
         let processor = MQTTMessageProcessor(
             mqttClient: stub, logLevel: .critical, nameResolver: CreatureNameResolver(),
             fetchCreatureName: { _ in nil },
-            animationNameResolver: AnimationNameResolver(initialNames: ["wave": "Wave"]),
+            animationNameResolver: AnimationNameResolver(stored: ["wave": "Wave"]),
             fetchAnimationName: { id, _ in
                 // The spoken line's name comes late.
                 for await _ in gate.stream { break }
-                return "Mango - 20:01 - \(id)"
+                return .init(name: "Mango - 20:01 - \(id)", source: .adHoc)
             },
-            reloadAnimationNames: { [:] }, retainMessages: false)
+            listAnimationNames: { _ in [:] }, retainMessages: false)
 
         await processor.processCreatureActivity(try activity("speech-3", reason: "ad_hoc"))
         await processor.processCreatureActivity(try activity("wave", reason: "play"))

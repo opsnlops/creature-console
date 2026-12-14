@@ -56,7 +56,7 @@ private func makeMQTTProcessor(
         fetchCreatureName: { _ in nil },
         animationNameResolver: AnimationNameResolver(),
         fetchAnimationName: { _, _ in nil },
-        reloadAnimationNames: { [:] },
+        listAnimationNames: { _ in [:] },
         retainMessages: retainMessages
     )
 }
