@@ -57,6 +57,7 @@ extension CreatureAgent {
         mutating func run() async throws {
             let otelServices = try bootstrapObservability(
                 serviceName: "creature-agent",
+                serviceVersion: CreatureAgent.configuration.version,
                 durationHistogramBuckets: GenAI.durationHistogramBuckets.merging(
                     MCPTelemetry.durationHistogramBuckets
                 ) { ours, _ in ours })
@@ -155,7 +156,7 @@ extension CreatureAgent {
                 respondToPromptStreaming = { localLLM.respondStreaming(to: $0) }
             }
 
-            let server = getServer(config: globalOptions)
+            let server = getServer(config: globalOptions, logLevel: loggerLevel)
 
             do {
                 let creatureLookup = try await server.getCreature(creatureId: config.creatureId)
@@ -520,7 +521,7 @@ private func runWorldMode(
             CharacterMind.Stage(
                 stager: responder,
                 room: CreatureServerSpeechStage(
-                    server: getServer(config: globalOptions),
+                    server: getServer(config: globalOptions, logLevel: logger.logLevel),
                     creatureID: config.creatureId,
                     logger: logger
                 ),

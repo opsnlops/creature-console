@@ -56,14 +56,15 @@ extension CreatureMQTT {
         var mqttOptions: MQTTOptions
 
         mutating func run() async throws {
-            let otelServices = try bootstrapObservability(serviceName: "creature-mqtt")
+            let otelServices = try bootstrapObservability(
+                serviceName: "creature-mqtt", serviceVersion: CreatureMQTT.configuration.version)
 
             mqttOptions.retain = true
             let loggerLevel = debug ? Logger.Level.debug : logLevel.level
 
             let mqttManager = MQTTClientManager(options: mqttOptions, logLevel: loggerLevel)
 
-            let server = getServer(config: globalOptions)
+            let server = getServer(config: globalOptions, logLevel: loggerLevel)
             let resolver = CreatureNameResolver(
                 initialNames: await preloadCreatureNames(from: server))
             var namesLogger = Logger(label: "io.opsnlops.creature-mqtt.animation-names")

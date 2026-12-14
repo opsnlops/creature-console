@@ -478,9 +478,7 @@
             self.port = port
             self.path = path
             self.headers = headers
-            var updated = logger
-            updated.logLevel = .debug
-            self.logger = updated
+            self.logger = logger
         }
 
         func channelActive(context: ChannelHandlerContext) {
@@ -488,7 +486,10 @@
             let hostHeader = port == 80 || port == 443 ? host : "\(host):\(port)"
             head.headers.add(name: "Host", value: hostHeader)
             head.headers.add(name: "Sec-WebSocket-Protocol", value: "websocket")
-            head.headers.add(name: "User-Agent", value: "creature-mqtt (Linux NIO)")
+            // The client's own User-Agent arrives in `headers` when the program set one.
+            if headers["User-Agent"] == nil {
+                head.headers.add(name: "User-Agent", value: "creature-server-client (Linux NIO)")
+            }
             for (key, value) in headers {
                 head.headers.add(name: key, value: value)
             }

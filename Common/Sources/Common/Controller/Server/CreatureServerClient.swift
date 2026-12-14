@@ -43,7 +43,8 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         set { _webSocketClient.withLock { $0 = newValue } }
     }
 
-    let logger: Logging.Logger
+    private let _logger: CreatureLock<Logging.Logger>
+    private let _userAgent: CreatureLock<String?>
     private let httpDataLoader: HTTPDataLoader
     private let httpFileLoader: HTTPFileLoader
     private let _serverHostname: CreatureLock<String>
@@ -51,6 +52,32 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
     private let _useTLS: CreatureLock<Bool>
     private let _serverProxyHost: CreatureLock<String?>
     private let _apiKey: CreatureLock<String?>
+
+    var logger: Logging.Logger { _logger.withLock { $0 } }
+
+    /// How much the client logs, `.info` unless the caller says otherwise. A daemon passes the
+    /// level it was started with: everything logged here is exported over OTLP, and a level
+    /// pinned at `.debug` once made up three quarters of creature-mqtt's Honeycomb events
+    /// (#334). Each request's own lines (its URL, routing and response) log at `.trace`; the
+    /// request's span already carries its method, URL, status and client request id.
+    public var logLevel: Logging.Logger.Level {
+        get { _logger.withLock { $0.logLevel } }
+        set { _logger.withLock { $0.logLevel = newValue } }
+    }
+
+    /// Sent as `User-Agent` on every REST request and the websocket upgrade, so the server can
+    /// tell which program called. Build it with ``userAgent(service:version:)``. Left nil, the
+    /// platform's own is sent (on Linux, FoundationNetworking's curl string).
+    public var userAgent: String? {
+        get { _userAgent.withLock { $0 } }
+        set { _userAgent.withLock { $0 = newValue } }
+    }
+
+    /// `creature-mqtt/2.113.3`: the `User-Agent` a program sends, from its OpenTelemetry
+    /// `service.name` and its version.
+    public static func userAgent(service: String, version: String) -> String {
+        "\(service)/\(version)"
+    }
 
     public var serverHostname: String {
         get { _serverHostname.withLock { $0 } }
@@ -139,8 +166,9 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         httpFileLoader: @escaping HTTPFileLoader = CreatureServerClient.downloadToTemporaryFile
     ) {
         var logger = Logging.Logger(label: "io.opsnlops.creature-controller.common")
-        logger.logLevel = .debug
-        self.logger = logger
+        logger.logLevel = .info
+        self._logger = CreatureLock(initialState: logger)
+        self._userAgent = CreatureLock(initialState: nil)
         self.httpDataLoader = httpDataLoader
         self.httpFileLoader = httpFileLoader
         self._processor = CreatureLock(initialState: nil)
@@ -218,11 +246,15 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
      for proxy authentication and routing, regardless of where in the app they originate.
 
      - Parameter url: The URL to create the request for
-     - Returns: A URLRequest configured with API key and Host headers as needed
+     - Returns: A URLRequest configured with API key and Host headers as needed, the
+       `User-Agent`, and the trace context
      */
     public func createConfiguredURLRequest(for url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         connectionConfiguration.applyProxyHeaders(to: &request)
+        if let userAgent {
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        }
 
         // Inject W3C Trace Context headers (traceparent, tracestate) for distributed
         // tracing. When OTel is not bootstrapped, the no-op instrument skips injection.
@@ -302,7 +334,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         guard let url = makeURL(path) else {
             return .failure(.serverError("unable to make base URL"))
         }
-        logger.debug("Using URL: \(url)")
+        logger.trace("Using URL: \(url)")
         return await fetchData(url, returnType: returnType)
     }
 
@@ -312,7 +344,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         guard let url = makeURL(path) else {
             return .failure(.serverError("unable to make base URL"))
         }
-        logger.debug("Using URL: \(url)")
+        logger.trace("Using URL: \(url)")
         return await fetchDataResponse(url, cachePolicy: cachePolicy)
     }
 
@@ -322,7 +354,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         guard let url = makeURL(path) else {
             return .failure(.serverError("unable to make base URL"))
         }
-        logger.debug("Using URL: \(url)")
+        logger.trace("Using URL: \(url)")
         return await sendData(url, method: method, body: body, returnType: returnType)
     }
 
@@ -333,7 +365,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         guard let url = makeURL(path) else {
             return .failure(.serverError("unable to make base URL"))
         }
-        logger.debug("Using URL: \(url)")
+        logger.trace("Using URL: \(url)")
         return await sendDataResponse(
             url, method: method, body: body, successStatusCodes: successStatusCodes)
     }
@@ -349,7 +381,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         guard let url = makeURL(path) else {
             return .failure(.serverError("unable to make base URL"))
         }
-        logger.debug("Using URL: \(url)")
+        logger.trace("Using URL: \(url)")
         let response = await sendDataResponse(url, method: method)
         switch response {
         case .success(let response):
@@ -382,7 +414,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         guard let url = makeURL(path) else {
             return .failure(.serverError("unable to make base URL"))
         }
-        logger.debug("Using URL: \(url)")
+        logger.trace("Using URL: \(url)")
         return await sendRawJson(url, method: method, rawJson: rawJson, returnType: returnType)
     }
 
@@ -499,7 +531,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
                 "HTTP \(method) \(url.path) request_id=\(requestID) routing: URL host=\(requestURLHost), "
                 + "Host header=\(requestHostHeader), logical server=\(logicalServer), "
                 + "proxy=\(proxyState)"
-            logger.debug("\(routingMessage)")
+            logger.trace("\(routingMessage)")
 
             let responseResult = await executeRequest(request, url: url)
             switch responseResult {
@@ -516,7 +548,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
                 let responseMessage =
                     "HTTP \(method) \(url.path) -> \(response.statusCode) (\(response.data.count) bytes); "
                     + "final URL: \(responseURL); \(response.responseDiagnostics)"
-                logger.debug("\(responseMessage)")
+                logger.trace("\(responseMessage)")
 
                 guard successStatusCodes.contains(response.statusCode) else {
                     let error = serverError(for: response)
@@ -550,7 +582,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
         guard let url = makeURL(path) else {
             return .failure(.serverError("unable to make base URL"))
         }
-        logger.debug("Using URL: \(url)")
+        logger.trace("Using URL: \(url)")
 
         var baseRequest = createConfiguredURLRequest(for: url)
         baseRequest.cachePolicy = .reloadIgnoringLocalCacheData
@@ -560,7 +592,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
             span.attributes["http.url"] = url.absoluteString
             var request = baseRequest
             let requestID = stampClientRequestID(on: &request, span: span)
-            logger.debug("HTTP GET \(url.path) request_id=\(requestID) downloading to a file")
+            logger.trace("HTTP GET \(url.path) request_id=\(requestID) downloading to a file")
 
             let fileURL: URL
             let httpResponse: HTTPURLResponse
@@ -607,7 +639,7 @@ public final class CreatureServerClient: CreatureServerClientProtocol, Sendable 
                 return .failure(error)
             }
 
-            logger.debug("HTTP GET \(url.path) -> 200, saved to \(fileURL.path)")
+            logger.trace("HTTP GET \(url.path) -> 200, saved to \(fileURL.path)")
             return .success(
                 HTTPFileResponse(fileURL: fileURL, contentDisposition: contentDisposition))
         }

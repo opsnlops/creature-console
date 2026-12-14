@@ -46,7 +46,8 @@ struct CreatureBody: AsyncParsableCommand {
     var logLevel: String = "info"
 
     mutating func run() async throws {
-        let observabilityServices = try bootstrapObservability(serviceName: "creature-body")
+        let observabilityServices = try bootstrapObservability(
+            serviceName: "creature-body", serviceVersion: CreatureBodyBuildInfo.version)
         var logger = Logger(label: "creature-body")
         logger.logLevel = Logger.Level(rawValue: logLevel) ?? .info
 
@@ -63,6 +64,9 @@ struct CreatureBody: AsyncParsableCommand {
         }
 
         let server = CreatureServerClient()
+        server.logLevel = logger.logLevel
+        server.userAgent = CreatureServerClient.userAgent(
+            service: "creature-body", version: CreatureBodyBuildInfo.version)
         server.serverHostname = configuration.serverHost
         server.serverPort = configuration.serverPort
         server.useTLS = configuration.serverUsesTLS
@@ -86,5 +90,5 @@ struct CreatureBody: AsyncParsableCommand {
 }
 
 enum CreatureBodyBuildInfo {
-    static let version = "0.2.7"
+    static let version = "0.2.8"
 }

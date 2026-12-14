@@ -1,6 +1,7 @@
 import ArgumentParser
 import Common
 import Foundation
+import Logging
 
 struct GlobalOptions: ParsableArguments {
     @Option(help: "The port to connect to")
@@ -32,7 +33,7 @@ struct CreatureAgent: AsyncParsableCommand {
         abstract: "Beaky's mind: answer April in Creature World, or react to MQTT events",
         discussion:
             "In world mode (mode: world), follows Creature World's conversation and answers April through the world's delivery router using the local model. In MQTT mode, consumes MQTT topics and uses an LLM backend (OpenAI or local) to generate ad-hoc speech animations on the Creature server.",
-        version: "2.113.2",
+        version: "2.113.3",
         subcommands: [Run.self, ProbeCache.self, ProbeBatch.self],
         defaultSubcommand: Run.self,
         helpNames: .shortAndLong
@@ -40,10 +41,14 @@ struct CreatureAgent: AsyncParsableCommand {
 }
 
 
-/// Creates a fully configured server object
-func getServer(config: GlobalOptions) -> CreatureServerClient {
+/// Creates a fully configured server object, logging at `logLevel` - the level this program
+/// was started with, since what the client logs is exported to Honeycomb.
+func getServer(config: GlobalOptions, logLevel: Logger.Level) -> CreatureServerClient {
 
     let server = CreatureServerClient()
+    server.logLevel = logLevel
+    server.userAgent = CreatureServerClient.userAgent(
+        service: "creature-agent", version: CreatureAgent.configuration.version)
     server.serverPort = config.port
     server.serverHostname = config.host
     server.useTLS = !config.insecure
