@@ -17,7 +17,7 @@ extension CreatureCLI {
                 Coordinates are relative to the listener, who sits at the origin facing -Z:
                   +x right, -x left · +y above the listener's ears, -y below · -z in front, +z behind
                 Everything must fall inside ±5 m. Yaw is an absolute heading, not relative to the \
-                listener: 0° faces +Z, +90° faces +X, 180° faces away.
+                listener: 0° faces +Z, +90° faces -X, 180° faces away.
                 """,
             subcommands: [
                 List.self, Detail.self, Create.self, Place.self, Remove.self, Rename.self,
@@ -179,7 +179,7 @@ extension CreatureCLI {
 
             @Option(
                 parsing: .unconditional,
-                help: "Facing, in degrees. 0 = +Z, +90 = +X, 180 = away from the listener")
+                help: "Facing, in degrees. 0 = +Z, +90 = -X, 180 = away from the listener")
             var yaw: Float?
 
             @Option(help: "RTP audio lane, 1–16 (defaults to the creature's own channel)")

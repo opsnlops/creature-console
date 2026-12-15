@@ -33,7 +33,7 @@ public struct StagePlacement: Codable, Equatable, Hashable, Identifiable, Sendab
     /// Metres behind the listener (negative = in front of them).
     public var z: Float
     /// Absolute heading in the stage frame, in degrees — **not** relative to the listener.
-    /// `0` faces +Z, `+90` faces +X (the listener's right), `180` faces away from the listener.
+    /// `0` faces +Z, `+90` faces −X (the listener's left), `180` faces away from the listener.
     /// Always stored normalized to `(−180, 180]`.
     public var yaw: Float
 

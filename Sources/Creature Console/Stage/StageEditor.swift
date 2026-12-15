@@ -28,6 +28,7 @@ struct StageEditor: View {
     @Query(sort: \StageModel.updatedAtMillis, order: .reverse) private var stageModels: [StageModel]
     @State private var store = StageStore()
     @State private var selectedCreatureID: CreatureIdentifier?
+    @State private var inspectingAim = false
     @State private var isCreatingStage = false
     @State private var scriptToOpen: DialogScript? = nil
     @State private var isConfirmingDelete = false
@@ -102,7 +103,19 @@ struct StageEditor: View {
         .onChange(of: store.stage?.id) { _, _ in
             ensureSelection()
         }
+        .sheet(isPresented: $inspectingAim) {
+            if let stage = store.stage {
+                StageAimDebugger(
+                    stage: stage, creatures: creatures.map { $0.toDTO() },
+                    animations: stageAnimations.map { $0.toDTO() }.sorted { $0.title < $1.title },
+                    selectedID: selectedCreatureID, unsaved: store.hasUnsavedChanges)
+            }
+        }
         .toolbar {
+            ToolbarItem {
+                Button("3D Stage Preview", systemImage: "cube") { inspectingAim = true }
+                    .disabled(placements.isEmpty)
+            }
             ToolbarItem {
                 Button("New Stage", systemImage: "plus") { isCreatingStage = true }
             }
@@ -402,10 +415,47 @@ struct StageEditor: View {
         }
     }
 
+    private func cameraCheck(_ placement: StagePlacement) -> some View {
+        let creature = creatures.first { $0.id == placement.id }?.toDTO()
+        let aim = StageAim(
+            placement: placement, creature: creature, target: .zero, frame: nil, preview: true)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Speakers aim at the camera (You) at the centre of the map.")
+                .foregroundStyle(.secondary)
+            if placement.z >= 0 {
+                Label(
+                    placement.z == 0
+                        ? "Level with the camera. Move toward −Z to face the lens."
+                        : "Behind the camera. Move toward −Z to get in front of it.",
+                    systemImage: "video.slash"
+                ).foregroundStyle(.orange)
+            }
+            if creature?.gaze == nil {
+                Text("No gaze configuration available.").foregroundStyle(.secondary)
+            }
+            if let pan = aim.pan, pan.outsideTravel, let angle = pan.requested {
+                Label(
+                    "Camera requires \(angle, specifier: "%+.1f")° pan, outside joint travel.",
+                    systemImage: "exclamationmark.triangle"
+                ).foregroundStyle(.orange)
+            }
+            if let tilt = aim.elevation, tilt.outsideTravel, let angle = tilt.requested {
+                Label(
+                    "Camera requires \(angle, specifier: "%+.1f")° elevation, outside joint travel.",
+                    systemImage: "exclamationmark.triangle"
+                ).foregroundStyle(.orange)
+            }
+        }.font(.caption)
+    }
+
     @ViewBuilder
     private var placementSection: some View {
         if let placement = selectedPlacement {
             Section(displayName(for: placement)) {
+                Button("Preview Head Aim & Audio in 3D", systemImage: "cube") {
+                    inspectingAim = true
+                }
+                cameraCheck(placement)
                 LabeledContent("Audio channel", value: "\(placement.audioChannel)")
 
                 // Height leads, and is never hidden behind a disclosure: elevation is what tells
@@ -566,14 +616,14 @@ struct StageEditor: View {
     /// while dragging a slider.
     private func facingDescription(_ yaw: Float) -> String {
         switch yaw {
-        case -22.5...22.5: "Facing you"
-        case 22.5..<67.5: "Facing your right, toward you"
-        case 67.5...112.5: "Facing your right"
-        case 112.5..<157.5: "Facing your right, away"
-        case -67.5..<(-22.5): "Facing your left, toward you"
-        case -112.5...(-67.5): "Facing your left"
-        case -157.5..<(-112.5): "Facing your left, away"
-        default: "Facing away from you"
+        case -22.5...22.5: "Facing +Z (down on the map)"
+        case 22.5..<67.5: "Facing your left, toward +Z"
+        case 67.5...112.5: "Facing your left"
+        case 112.5..<157.5: "Facing your left, toward −Z"
+        case -67.5..<(-22.5): "Facing your right, toward +Z"
+        case -112.5...(-67.5): "Facing your right"
+        case -157.5..<(-112.5): "Facing your right, toward −Z"
+        default: "Facing −Z (up on the map)"
         }
     }
 }
