@@ -93,23 +93,22 @@ struct StageFrameTests {
 
     @Test("a creature off to the left turns toward the listener")
     func headingFromTheLeft() {
-        // Left of the listener and in front: it should face right (positive yaw, toward +X).
         let heading = StageFrame.headingTowardListener(from: (x: -1.2, y: 0, z: -3))
-        #expect(heading > 0)
-        #expect(heading < 90)
+        #expect(heading < 0)
+        #expect(heading > -90)
     }
 
     @Test("a creature off to the right turns the other way")
     func headingFromTheRight() {
         let heading = StageFrame.headingTowardListener(from: (x: 1.2, y: 0, z: -3))
-        #expect(heading < 0)
-        #expect(heading > -90)
+        #expect(heading > 0)
+        #expect(heading < 90)
     }
 
     @Test("a creature beside the listener faces square across")
     func headingFromDirectlyBeside() {
         let heading = StageFrame.headingTowardListener(from: (x: -3, y: 0, z: 0))
-        #expect(abs(heading - 90) < 0.0001)
+        #expect(abs(heading + 90) < 0.0001)
     }
 
     @Test("a creature standing on the listener has no meaningful heading")

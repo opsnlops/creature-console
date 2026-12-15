@@ -27,7 +27,7 @@
             var music: Float = 0.7
         }
 
-        private let engine = AVAudioEngine()
+        private let engine: AVAudioEngine
         private let environment = AVAudioEnvironmentNode()
         /// Device-level makeup gain (dB) after the mix — multichannel speaker rendering spreads
         /// energy across the layout and lands quieter than the Mac's stereo render, and living
@@ -40,7 +40,11 @@
         private var emitters: [Int: Emitter] = [:]
         private let format: AVAudioFormat
 
-        init(channels: Set<Int>, headTrackingEnabled: Bool = false) throws {
+        init(
+            channels: Set<Int>, headTrackingEnabled: Bool = false, playbackRate: Float = 1,
+            engine: AVAudioEngine = AVAudioEngine()
+        ) throws {
+            self.engine = engine
             guard
                 let format = AVAudioFormat(
                     commonFormat: .pcmFormatFloat32,
@@ -66,7 +70,16 @@
             engine.connect(backgroundNode, to: engine.mainMixerNode, format: format)
             engine.connect(environment, to: engine.mainMixerNode, format: nil)
             engine.connect(engine.mainMixerNode, to: makeupEQ, format: nil)
-            engine.connect(makeupEQ, to: engine.outputNode, format: nil)
+            if playbackRate == 1 {
+                engine.connect(makeupEQ, to: engine.outputNode, format: nil)
+            } else {
+                // Slow the entire mix together. The source queues still count original WAV frames.
+                let speed = AVAudioUnitVarispeed()
+                speed.rate = playbackRate
+                engine.attach(speed)
+                engine.connect(makeupEQ, to: speed, format: nil)
+                engine.connect(speed, to: engine.outputNode, format: nil)
+            }
 
             environment.outputType = .auto
             // The system applies the AirPods head-pose offset on top of the stage's listener

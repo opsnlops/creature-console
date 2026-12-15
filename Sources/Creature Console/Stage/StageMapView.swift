@@ -150,7 +150,7 @@ struct StageMapView: View {
         VStack(spacing: 3) {
             Image(systemName: "headphones")
                 .font(.title2)
-            Text("You")
+            Text(onMove == nil ? "You" : "You · Camera")
                 .font(.caption2)
         }
         .foregroundStyle(.secondary)

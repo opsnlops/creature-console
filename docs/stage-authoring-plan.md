@@ -92,7 +92,7 @@ origin (0,0,0) = the listener's head, facing −Z.  Metres, Y-up, right-handed
 The ±5 m box *is* the stage — there is no `listener_*` field and no `stageWidth`/`stageDepth`.
 
 `yaw` is an absolute heading in the stage frame, **not** relative to the listener: `0°` faces `+Z`,
-`+90°` faces `+X`, `180°` faces away from the listener.
+`+90°` faces `−X`, `180°` faces away from the listener.
 
 > **Normalization asymmetry — worth handling client-side.** `normalizeDegrees()` folds yaw into
 > `(−180, 180]`, but the parser does *not* normalize on write; `stagePlacements()` normalizes on

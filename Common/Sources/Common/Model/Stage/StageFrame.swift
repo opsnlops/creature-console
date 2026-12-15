@@ -51,11 +51,16 @@ public enum StageFrame {
     /// starting guess than a flat `0` — and it's visibly wrong in the editor if it isn't what the
     /// operator wants, which a silent `0` is not.
     public static func headingTowardListener(from point: (x: Float, y: Float, z: Float)) -> Float {
-        // yaw 0 faces +Z and +90 faces +X, so the heading is atan2(Δx, Δz) toward the origin.
         guard point.x.isFinite, point.z.isFinite, point.x != 0 || point.z != 0 else {
             return 0
         }
-        let degrees = atan2(-point.x, -point.z) * 180 / .pi
+        return bearing(dx: -point.x, dz: -point.z)
+    }
+
+    /// Matches creature-server GazeTrack.cpp. Zero faces +Z, positive angles turn toward −X.
+    public static func bearing(dx: Float, dz: Float) -> Float {
+        guard dx != 0 || dz != 0 else { return 0 }
+        let degrees = atan2(-dx, dz) * 180 / .pi
         return StagePlacement.normalizedYaw(degrees)
     }
 

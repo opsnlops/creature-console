@@ -33,6 +33,7 @@
         private let renderer: any SpatialSimulationAudioRendering
         private let file: AVAudioFile
         private let channels: Set<Int>
+        private let diagnosticsInterval: TimeInterval
         private let onDiagnostics: @Sendable (SpatialStageDiagnostics) -> Void
         private let targetBufferedFrames = Int(RTPAudioConstants.sampleRate) / 4
         private var timer: DispatchSourceTimer?
@@ -47,6 +48,7 @@
             renderer: any SpatialSimulationAudioRendering,
             fileURL: URL,
             channels: Set<Int>,
+            diagnosticsInterval: TimeInterval = 0.1,
             onDiagnostics: @escaping @Sendable (SpatialStageDiagnostics) -> Void
         ) throws {
             self.renderer = renderer
@@ -56,6 +58,7 @@
                 interleaved: false
             )
             self.channels = channels.filter { (1...16).contains($0) }
+            self.diagnosticsInterval = diagnosticsInterval
             self.onDiagnostics = onDiagnostics
 
             guard file.processingFormat.channelCount == 17 else {
@@ -78,16 +81,16 @@
             }
         }
 
-        func start(looping: Bool) {
+        func start(looping: Bool, from time: TimeInterval = 0) {
             queue.async { [weak self] in
                 guard let self else {
                     return
                 }
+                timer?.cancel()
+                timer = nil
                 isLooping = looping
                 isPaused = false
-                reachedEnd = false
-                completionPauseWorkItem?.cancel()
-                completionPauseWorkItem = nil
+                positionFile(at: time)
                 do {
                     try renderer.reset(leadFrames: Int(RTPAudioConstants.framesPerPacket) * 2)
                 } catch {
@@ -113,10 +116,8 @@
         }
 
         func stop() {
-            queue.async { [weak self] in
-                guard let self else {
-                    return
-                }
+            // Keep the source alive until the last queued write has finished and audio is paused.
+            queue.async { [self] in
                 timer?.cancel()
                 timer = nil
                 completionPauseWorkItem?.cancel()
@@ -154,18 +155,22 @@
             }
         }
 
+        private func positionFile(at time: TimeInterval) {
+            let seconds = min(max(time, 0), diagnostics.simulationDuration)
+            file.framePosition = AVAudioFramePosition(
+                (seconds * file.processingFormat.sampleRate).rounded())
+            diagnostics.simulationPosition = seconds
+            reachedEnd = false
+            completionPauseWorkItem?.cancel()
+            completionPauseWorkItem = nil
+        }
+
         func seek(to time: TimeInterval) {
             queue.async { [weak self] in
                 guard let self else {
                     return
                 }
-                let clampedTime = min(max(time, 0), diagnostics.simulationDuration)
-                file.framePosition = AVAudioFramePosition(
-                    clampedTime * file.processingFormat.sampleRate
-                )
-                reachedEnd = false
-                completionPauseWorkItem?.cancel()
-                completionPauseWorkItem = nil
+                positionFile(at: time)
                 do {
                     try renderer.reset(
                         leadFrames: Int(RTPAudioConstants.framesPerPacket) * 2,
@@ -323,7 +328,7 @@
 
         private func publishDiagnostics(force: Bool = false) {
             let now = Date()
-            guard force || now.timeIntervalSince(lastDiagnosticsDate) >= 0.1 else {
+            guard force || now.timeIntervalSince(lastDiagnosticsDate) >= diagnosticsInterval else {
                 return
             }
             lastDiagnosticsDate = now
