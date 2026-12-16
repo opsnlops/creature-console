@@ -3421,6 +3421,7 @@
 		IBA000000000000000000007 /* Debug configuration for PBXNativeTarget "Information Bridge" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Information_Bridge.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -3445,7 +3446,7 @@
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Information Bridge reads your reminders here, on this Mac, and sends the world what is to do and by when - never the notes.";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.18.0;
+				MARKETING_VERSION = 0.18.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Information-Bridge";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
@@ -3459,6 +3460,7 @@
 		IBA000000000000000000008 /* Release configuration for PBXNativeTarget "Information Bridge" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Information_Bridge.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -3483,7 +3485,7 @@
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Information Bridge reads your reminders here, on this Mac, and sends the world what is to do and by when - never the notes.";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.18.0;
+				MARKETING_VERSION = 0.18.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Information-Bridge";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;

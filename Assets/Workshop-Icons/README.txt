@@ -3,6 +3,9 @@ WORKSHOP APP ICONS
 Creature Console: Lagoon (teal to deep blue), for server administration.
 Flock Communicator: Copper (warm orange to wine), for talking to the birds.
 World Viewer: Iris (violet to deep purple), for Creature World administration.
+Information Bridge: Moss (leaf green to deep forest), for bringing the outside world in.
+  Added 2026-12-15 (#341) as an AppIcon.icon and Apple Previews only - the Bridge is
+  macOS 26 alone, so it has no fallback appiconset or .icns.
 
 FOR iOS 26 / macOS 26 AND LATER — RECOMMENDED
 Each app folder contains AppIcon.icon. Open it in Apple's Icon Composer to
