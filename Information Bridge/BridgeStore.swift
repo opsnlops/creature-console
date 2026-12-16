@@ -570,7 +570,9 @@ final class BridgeStore {
             resolver: {
                 guard let contacts else { return PersonResolver(cards: [], map: [:]) }
                 return PersonResolver(cards: await contacts.cards, map: await contacts.map)
-            }
+            },
+            // A carrier's "delivered" goes to whichever mail source is running when it comes.
+            hear: { [weak self] word in await self?.hearCarrier(word) }
         ) { event in try await box.enqueue(event) }
         messagesSource = source
         messagesTask = Task { [weak self] in
@@ -593,6 +595,12 @@ final class BridgeStore {
         }
     }
 
+    /// A carrier's text for the order book (#338); nil with the mail off, so the text stays
+    /// a delivery at the house as before.
+    private func hearCarrier(_ word: CarrierWord) async -> EntityID? {
+        await mailSource?.hear(word)
+    }
+
     func pollMessages() async {
         await messagesSource?.poll()
     }
@@ -607,14 +615,13 @@ final class BridgeStore {
     func allowSender(handle: String, name: String) {
         let handle = handle.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !PersonResolver.phoneKey(handle).isEmpty else {
+        guard !TextSender.key(handle).isEmpty else {
             lastError = ErrorAlert(
-                title: "Not a number", message: "A sender is a phone number or a short code.")
+                title: "Not a number",
+                message: "A sender is a phone number, a short code, or a business chat.")
             return
         }
-        var senders = connection.messagesSenders.filter {
-            $0.id != PersonResolver.phoneKey(handle)
-        }
+        var senders = connection.messagesSenders.filter { $0.id != TextSender.key(handle) }
         senders.append(TextSender(handle: handle, name: name.isEmpty ? handle : name))
         connection.setMessagesSenders(senders)
         start()

@@ -19,6 +19,22 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
+### 0.0i A carrier's text ends the order — 2026-12-15 (#338, Bridge part)
+
+Information Bridge `0.18.0`. On 2026-12-14 FedEx texted "delivered" and the birds expected the
+package all the next day, and April had no way to tell the world otherwise. Two causes, both
+fixed in the Bridge: FedEx texts over **RCS** as a verified business, and Messages files that
+under an agent handle (`…_agent@rbm.goog`), which the Bridge took for an email address and
+skipped unseen; and even a read "delivered" only ever made `house · delivery.arrived` for six
+hours, never touching the order. Now FedEx's two RCS agents are built-in senders (a saved list
+gains them once), other business chats are offered in the Senders window, and a carrier's
+"delivered" with a tracking number (`fedex.com/t/<number>/`) goes to the mail's order book, so
+the order is `delivered` as of the text — the World's delivery rule says what came and settles
+it three days later. Carrier words are kept a month in `carrier-words.json` so a mail rebuild
+keeps them. Still open in #338: letting the minds settle an order from April's own words, and the
+Viewer showing who ended an order. After deploying: watch the next FedEx text reach the order
+(the Bridge's Messages row says `FedEx texted: order:… delivered`).
+
 ### 0.0h World MCP tools say they only read — 2026-12-05 (#317)
 
 World `0.76.2`. `tools/list` now gives every tool a `title` and annotations (`readOnlyHint: true`,

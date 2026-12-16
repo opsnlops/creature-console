@@ -239,6 +239,105 @@ struct MailTests {
             ).items == ["Crest 3D White Toothpaste, 2-pack"])
     }
 
+    /// FedEx's own mail about a package: only its tracking number, due on a day (#338). The
+    /// number is made up; the repo is public.
+    private func fedexNotice(daysLater: Double = 0) -> MailMessage {
+        mail(
+            "fedex:1", from: "TrackingUpdates@fedex.com",
+            subject: "Your package from EXAMPLE ELECTRONICS is scheduled for delivery",
+            text: "Tracking number 000011112222", daysLater: daysLater)
+    }
+
+    private let dueDay = CommerceReading(
+        merchant: "", orderNumber: "", trackingNumber: "", items: [], total: "",
+        expectedDelivery: "Arriving tomorrow")
+
+    @Test("A carrier's text ends the order its tracking number names, once, and never undoes it")
+    func carrierWordEndsTheOrder() throws {
+        var book = OrderBook()
+        book.apply(
+            MailReader.read(fedexNotice(), kind: .shipping).filled(with: dueDay), at: day)
+        var wanted = try #require(book.wanted["fedex-000011112222"])
+        #expect(wanted.facts["order.status"] == .string("placed"))
+        #expect(wanted.facts["order.expected"] != nil)
+        // FedEx texts "delivered" the next evening, the number written its own way.
+        let said = day + 30 * 3_600
+        let word = CarrierWord(
+            carrier: "FedEx", tracking: "0000 1111 2222", status: .delivered, said: said)
+        #expect(book.hear(word)?.entityID.rawValue == "order:fedex-000011112222")
+        wanted = try #require(book.wanted["fedex-000011112222"])
+        #expect(wanted.facts["order.status"] == .string("delivered"))
+        // No window left to expect it in, and the news is as fresh as the text.
+        #expect(wanted.facts["order.expected"] == nil)
+        #expect(wanted.facts["order.updated_at"] == .string(WorldJSON.timestamp(said)))
+        // Heard again - a text read twice, the mail read again - nothing moves.
+        let again = book.wanted
+        book.hear(
+            CarrierWord(
+                carrier: "FedEx", tracking: "000011112222", status: .delivered, said: said + 60))
+        #expect(book.wanted["fedex-000011112222"]?.facts == again["fedex-000011112222"]?.facts)
+        // A word about another package touches nothing.
+        #expect(
+            book.hear(
+                CarrierWord(
+                    carrier: "FedEx", tracking: "999988887777", status: .delivered, said: said))
+                == nil)
+        // A late mail saying less never takes the delivery back.
+        book.apply(
+            MailReader.read(
+                mail(
+                    "fedex:2", from: "TrackingUpdates@fedex.com",
+                    subject: "Your package has shipped", text: "Tracking number 000011112222",
+                    daysLater: 2),
+                kind: .shipping),
+            at: day + 2 * 86_400)
+        #expect(book.wanted["fedex-000011112222"]?.facts["order.status"] == .string("delivered"))
+    }
+
+    @Test("A carrier's word outlives the mail being read again, and waits for mail not yet come")
+    func carrierWordsAreKept() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(
+            path: "mail-tests-\(UUID().uuidString.lowercased())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let casts = Casts()
+        let notice = fedexNotice()
+        let dueDay = dueDay
+        func source(mail: [MailMessage]) -> MailSource {
+            MailSource(
+                directory: directory, classifier: MailClassifier(),
+                fetch: { _ in (mail, {}) }, distill: { _ in dueDay }
+            ) { await casts.note($0) }
+        }
+        let said = day + 30 * 3_600
+        let word = CarrierWord(
+            carrier: "FedEx", tracking: "000011112222", status: .delivered, said: said)
+        // The text comes before any mail about the package: kept, nothing to end yet.
+        let first = source(mail: [])
+        await first.poll(now: day)
+        #expect(await first.hear(word, now: said) == nil)
+        // The mail comes - to the Bridge started again, which finds the word on disk: the
+        // order is made, and is already delivered.
+        let arrived = source(mail: [notice])
+        await arrived.poll(now: said + 60)
+        #expect(await arrived.orders.first?.status == .delivered)
+        func statuses() async -> [WorldJSONValue?] {
+            await casts.events.filter { $0.payload["predicate"] == .string("order.status") }
+                .map { $0.payload["value"] }
+        }
+        #expect(await statuses() == [.string("delivered")])
+        // The mail is read again from scratch, as a new reading version would: still delivered.
+        for file in ["orders.json", "mail-seen.json"] {
+            try FileManager.default.removeItem(at: directory.appending(path: file))
+        }
+        let rebuilt = source(mail: [notice])
+        await rebuilt.poll(now: said + 120)
+        #expect(await rebuilt.orders.first?.status == .delivered)
+        #expect(await statuses() == [.string("delivered")])
+        // Heard with the order known: the world hears at once, and the order is named.
+        let other = source(mail: [notice])
+        #expect(await other.hear(word, now: said + 180)?.rawValue == "order:fedex-000011112222")
+    }
+
     @Test("The source reads its accounts, casts the orders once, and forgets the mail")
     func sourceCastsOrders() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(

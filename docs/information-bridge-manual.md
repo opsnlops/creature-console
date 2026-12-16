@@ -259,6 +259,22 @@ is still a delivery on the house. A person's text is never a notice, and a busin
 a person's visit, request, or news. One-time codes, sign-in links, marketing, and surveys are
 nothing, and a fact with four digits in a row is dropped, so a code never leaves the Mac.
 
+**A carrier's "delivered" ends the order** (`0.18.0`, #338). FedEx now texts over RCS, as a
+verified business chat ("FedEx Delivery Manager"), and Messages files those under the business's
+agent — `fedex_delivery_manager_…_agent@rbm.goog` — not a phone number. The Bridge took that for
+an email address, so FedEx's "delivered" on 2026-12-14 was skipped unseen and the birds expected
+the package all the next day. Now a business chat is a sender like a number: FedEx's two agents
+are built in, a saved Senders list gains them once (and a removed one stays removed), and any
+other business chat that texts you shows up under **texted lately, not read**. And when a
+carrier's "delivered" carries a tracking number — FedEx's `fedex.com/t/<number>/` link, a UPS or
+USPS tracking link, or a number with a carrier's shape — it goes to the **order** with that
+tracking number rather than the house: the order is `delivered` as of the text, so the world's
+delivery rule says what came ("the robot parts"), the expectation ends, and the order settles
+three days later. What the carriers said is kept on this Mac a month (`carrier-words.json`), so
+it holds when the mail is read again from scratch and joins an order whose mail comes later.
+A "delivered" no order knows is still `delivery.arrived` on the house. Mail must be on for the
+order to hear it.
+
 **A date in another year says so** (`0.13.0`, #206). `calendar.when`, `reminder.due`, and a
 mail appointment's `calendar.when` name the year when it is not the current one — "Tuesday,
 September 21, 2027 at 3:45 PM" — so a date far off is never read as this week. A date with no
@@ -267,8 +283,8 @@ reflections on 2026-09-21 said *"check calendar years before offering departure 
 
 **Senders** (`0.12.0`) — the Sources card's **Senders…** button (also Settings → Messages). The
 top list is the numbers read without a card: the carriers that text a delivery come built in
-(FedEx Delivery Manager 1-800-463-3339, UPS My Choice 69877, USPS 28777, Amazon 262966) and can
-be removed; below it, **texted lately, not read** — every number that texted in the last two
+(FedEx Delivery Manager 1-800-463-3339 and its two RCS business agents, UPS My Choice 69877,
+USPS 28777, Amazon 262966) and can be removed; below it, **texted lately, not read** — every number that texted in the last two
 weeks and was skipped, with how many texts and how lately, never the words — so allowing one is
 a name ("Instacart") and **Read**, not a number copied off the phone. The name is what the birds
 hear: `house · delivery.arrived = "FedEx: package left at the front door (texted 2:10 PM)"`. An

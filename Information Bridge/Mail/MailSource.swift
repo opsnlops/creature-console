@@ -46,6 +46,11 @@ actor MailSource {
     private var appointments = AppointmentBook()
     private let appointmentsFile: URL
     private var seen: Set<String> = []
+    /// What the carriers said by text (#338), kept a month and folded into the book on every
+    /// reconciliation - so it survives the mail being read again from scratch, and joins an
+    /// order whose mail comes only after the text.
+    private var words: [CarrierWord] = []
+    private let wordsFile: URL
     /// What the last read made of its mail, by kind - for the window, and a subjects-only log
     /// on this Mac (`mail-readings.log`: date, kind, sender, subject; never a body).
     private var tally: [MailKind: Int] = [:]
@@ -83,8 +88,15 @@ actor MailSource {
         ledger = FactLedger(source: Self.sourceName, directory: directory)
         bookFile = directory.appending(path: "orders.json")
         seenFile = directory.appending(path: "mail-seen.json")
+        wordsFile = directory.appending(path: "carrier-words.json")
         logFile = directory.appending(path: "mail-readings.log")
         let decoder = WorldJSON.makeDecoder()
+        // Not the mail's to rebuild: a reading-version bump keeps what the carriers said.
+        if let data = try? Data(contentsOf: wordsFile),
+            let saved = try? decoder.decode([CarrierWord].self, from: data)
+        {
+            words = saved
+        }
         if let data = try? Data(contentsOf: seenFile),
             let saved = try? decoder.decode(Seen.self, from: data),
             saved.readingVersion == Self.readingVersion
@@ -248,8 +260,27 @@ actor MailSource {
         var identifiers: Set<String>
     }
 
+    /// A carrier's text, from Messages: kept, folded into the book, and cast at once. Returns
+    /// the order it joined, or nil when no order has its tracking number yet - the word is
+    /// kept all the same, for the mail that may come later.
+    func hear(_ word: CarrierWord, now: Date = Date()) async -> EntityID? {
+        if !words.contains(where: { $0.isSame(as: word) }) { words.append(word) }
+        guard let order = book.hear(word) else {
+            try? WorldJSON.makeEncoder().encode(words).write(to: wordsFile, options: .atomic)
+            return nil
+        }
+        // Whatever the mail is doing meanwhile, nothing it has not finished is taken back.
+        await reconcile(
+            now: now, keepingMissing: true,
+            note: "\(word.carrier) texted: \(order.entityID.rawValue) \(word.status.rawValue)")
+        return order.entityID
+    }
+
     private func reconcile(now: Date, keepingMissing: Bool = false, note: String?) async {
+        words.removeAll { $0.said < now.addingTimeInterval(-CarrierWord.keptFor) }
+        for word in words { book.hear(word) }
         let encoder = WorldJSON.makeEncoder()
+        try? encoder.encode(words).write(to: wordsFile, options: .atomic)
         try? encoder.encode(book).write(to: bookFile, options: .atomic)
         appointments.forgetPast(now: now, zone: zone)
         try? encoder.encode(appointments).write(to: appointmentsFile, options: .atomic)

@@ -33,6 +33,9 @@ final class BridgeConnection: Sendable {
         /// The old free-text list of numbers, read once into `messagesSenders` and left.
         static let messagesExtraHandles = "informationBridgeMessagesExtraHandles"
         static let messagesSenders = "informationBridgeMessagesSenders"
+        /// The built-in carriers a saved list has already been offered, by phone key; one added
+        /// to the Bridge later joins the list once, and stays removed if April removes it.
+        static let messagesOfferedDefaults = "informationBridgeMessagesOfferedDefaults"
         static let messagesLookbackDays = "informationBridgeMessagesLookbackDays"
     }
 
@@ -90,7 +93,12 @@ final class BridgeConnection: Sendable {
         if let text = defaults.string(forKey: Keys.messagesSenders),
             let saved = try? JSONDecoder().decode([TextSender].self, from: Data(text.utf8))
         {
+            let offered =
+                defaults.stringArray(forKey: Keys.messagesOfferedDefaults)
+                .map(Set.init) ?? TextSender.firstDefaultIDs
+            let have = Set(saved.map(\.id))
             return saved
+                + TextSender.defaults.filter { !offered.contains($0.id) && !have.contains($0.id) }
         }
         let listed = (defaults.string(forKey: Keys.messagesExtraHandles) ?? "")
             .split(whereSeparator: { $0 == "\n" || $0 == "," })
@@ -107,6 +115,7 @@ final class BridgeConnection: Sendable {
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(senders) else { return }
         defaults.set(String(decoding: data, as: UTF8.self), forKey: Keys.messagesSenders)
+        defaults.set(TextSender.defaults.map(\.id).sorted(), forKey: Keys.messagesOfferedDefaults)
     }
 
     /// The IMAP accounts the Bridge reads; passwords are in the Keychain, not here.

@@ -19,6 +19,9 @@ actor MessagesSource {
     typealias Resolver = @Sendable () async -> PersonResolver
     /// Why the model cannot read right now, or nil when it can.
     typealias ModelCheck = @Sendable () -> String?
+    /// A carrier's word for the order book: the order it joined, or nil when none has its
+    /// tracking number (or the mail is off).
+    typealias Hear = @Sendable (CarrierWord) async -> EntityID?
 
     static let sourceName = "messages"
     /// Every step, as it goes, for Xcode's console: what was read, what it became. The words
@@ -37,6 +40,7 @@ actor MessagesSource {
     private let modelCheck: ModelCheck
     private let resolver: Resolver
     private let cast: Cast
+    private let hear: Hear
     private let ledger: FactLedger
     private let stateFile: URL
     private let logFile: URL
@@ -69,15 +73,18 @@ actor MessagesSource {
         fetch: @escaping Fetch,
         distill: @escaping Distill = { await MessageDistiller().read($0, sender: $1, context: $2) },
         modelCheck: @escaping ModelCheck = { MessageDistiller.unavailableReason() },
-        resolver: @escaping Resolver, cast: @escaping Cast
+        resolver: @escaping Resolver,
+        hear: @escaping Hear = { _ in nil },
+        cast: @escaping Cast
     ) {
         self.modelCheck = modelCheck
+        self.hear = hear
         self.house = house
         self.zone = zone
         self.readGroupChats = readGroupChats
         firstRunLookback = TimeInterval(max(1, lookbackDays)) * 86_400
         self.senders = Dictionary(
-            senders.map { (PersonResolver.phoneKey($0.handle), $0) },
+            senders.map { ($0.id, $0) },
             uniquingKeysWith: { a, _ in a }
         ).filter { !$0.key.isEmpty }
         self.fetch = fetch
@@ -184,8 +191,11 @@ actor MessagesSource {
                     )
                     continue
                 }
-                let person = resolver.person(handle: message.handle)
-                let allowed = senders[PersonResolver.phoneKey(message.handle)]
+                let allowed = senders[TextSender.key(message.handle)]
+                // A business chat's agent is never a person, whatever its handle looks like.
+                let person =
+                    TextSender.isBusinessChat(message.handle)
+                    ? nil : resolver.person(handle: message.handle)
                 let sender =
                     message.isFromMe ? "April" : Self.name(of: person, allowed: allowed)
                 // The thread so far, for the model: April's own lines included, so a reply
@@ -206,8 +216,9 @@ actor MessagesSource {
                         "Messages: row \(message.rowID) from \(message.handle, privacy: .private) - nobody April has mapped, skipped unread"
                     )
                     // Group chats have no one sender to allow; an email handle is someone
-                    // with a card to map, not a number to allow.
-                    let key = PersonResolver.phoneKey(message.handle)
+                    // with a card to map, not a number to allow - but a business chat's
+                    // agent is a sender to allow, and is offered like a number.
+                    let key = TextSender.key(message.handle)
                     if !message.isGroupChat, !key.isEmpty {
                         state.skipped[
                             key,
@@ -257,6 +268,23 @@ actor MessagesSource {
                 guard fromABusiness.contains(kind) == (person == nil) else {
                     log(message, became: "\(kind.rawValue), ignored", now: now)
                     continue
+                }
+                // A carrier's "delivered" with a tracking number is the order's own news: the
+                // order book takes it, and the world's delivery rule says what came - the
+                // robot parts, not "a package" - and ends the expectation (#338).
+                if kind == .delivery, person == nil,
+                    let tracking = CarrierTracking.number(in: message.text)
+                {
+                    let word = CarrierWord(
+                        carrier: allowed?.name ?? "the carrier", tracking: tracking,
+                        status: .delivered, said: message.date)
+                    if let order = await hear(word) {
+                        Self.log.notice(
+                            "Messages: row \(message.rowID) - \(order.rawValue, privacy: .public) delivered"
+                        )
+                        log(message, became: "delivery: \(order.rawValue) delivered", now: now)
+                        continue
+                    }
                 }
                 let subject =
                     person

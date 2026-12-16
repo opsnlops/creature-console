@@ -86,6 +86,30 @@ struct OrderBook: Sendable, Codable {
         return order
     }
 
+    /// Folds a carrier's text into the order with its tracking number (#338): FedEx's
+    /// "delivered" is the only word that ever ends an order, since the mail rarely says. A word
+    /// only ever moves an order on - an order already delivered is left as it is - so hearing
+    /// it again, or after the mail is read again from scratch, changes nothing. Returns the
+    /// order it moved on or already matched, or nil when no order has that tracking number.
+    @discardableResult
+    mutating func hear(_ word: CarrierWord) -> Order? {
+        let wanted = CarrierWord.normalized(word.tracking)
+        guard !wanted.isEmpty,
+            let key = orders.keys.sorted().first(where: {
+                orders[$0]?.tracking.map(CarrierWord.normalized) == wanted
+            }),
+            var order = orders[key]
+        else { return nil }
+        if word.status.rank > order.status.rank {
+            order.status = word.status
+            // The carrier spoke of it last: the world's rules judge the news fresh by this.
+            order.lastMail = max(order.lastMail, word.said)
+            if order.carrier == nil { order.carrier = word.carrier }
+            orders[key] = order
+        }
+        return order
+    }
+
     /// What the world should hold for every order: the facts on `order:*`, kept for good.
     var wanted: [String: FactLedger.Wanted] {
         var result: [String: FactLedger.Wanted] = [:]
@@ -118,6 +142,29 @@ struct OrderBook: Sendable, Codable {
     }
 }
 
+/// A carrier's own word about a package, from a text rather than the mail: "delivered", with
+/// the tracking number that joins it to an order. Kept on this Mac a month, so the order book
+/// hears it again when the mail is read again from scratch, or when the mail about the order
+/// comes only after the text.
+struct CarrierWord: Equatable, Sendable, Codable {
+    var carrier: String
+    var tracking: String
+    var status: ShipmentStatus
+    var said: Date
+
+    static let keptFor: TimeInterval = 30 * 86_400
+
+    /// Tracking numbers compare by their letters and digits, case aside: "1z999…" is "1Z999…".
+    static func normalized(_ tracking: String) -> String {
+        tracking.uppercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// The same word twice - a text read again - is one word.
+    func isSame(as other: CarrierWord) -> Bool {
+        Self.normalized(tracking) == Self.normalized(other.tracking) && status == other.status
+    }
+}
+
 extension ShipmentStatus {
     var rank: Int {
         switch self {
@@ -147,10 +194,10 @@ enum OrderFacts {
         "order.expected":
             "the day the carrier said it would arrive, as of order.last_heard; the mail rarely says when a package actually came, so a day long past is old news, not a delivery due",
         "order.last_heard":
-            "the day the mail last spoke of the order - how old the news in order.status and order.expected is",
+            "the day the mail, or the carrier by text, last spoke of the order - how old the news in order.status and order.expected is",
         "order.for": "whose order it is",
         "order.updated_at":
-            "when the mail last spoke of the order, as a timestamp - for the world's rules",
+            "when the mail, or the carrier by text, last spoke of the order, as a timestamp - for the world's rules",
     ]
     static let worldOnly: Set<String> = ["order.tracking", "order.updated_at"]
 
