@@ -15,6 +15,11 @@ its window closed. The build number is the git commit count, stamped at build ti
 Console's (`0.10.0 (756)` in the heartbeat and the window), so the Viewer says exactly which
 commit a Mac is running.
 
+It wears the Workshop icon (`0.18.1`, #341): the white rabbit, gear and wrench on **Moss**, a leaf
+green into deep forest, beside the Console's Lagoon, the Flock's Copper, and the Viewer's Iris.
+The source is `Information Bridge/AppIcon.icon` (Icon Composer); the family's notes and
+previews are in `Assets/Workshop-Icons/`.
+
 ## Keep Running (`0.10.0`)
 
 The Bridge is meant to run unattended. Settings → **Keep Running** → *Start at login and come

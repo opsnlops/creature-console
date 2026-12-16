@@ -11,3 +11,5 @@ World Viewer: macOS, six appearance renders passed
 World Viewer: macosx, Xcode .icon compilation passed
 World Viewer: iphoneos, Xcode .icon compilation passed
 39 PNG asset entries: references, dimensions and iOS opaque RGB format passed
+Information Bridge: iOS and macOS, six appearance renders passed (Icon Composer ictool, design generation 26)
+Information Bridge: macosx, Xcode .icon compilation passed (AppIcon.icns and Assets.car in the built app)
