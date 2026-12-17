@@ -115,6 +115,102 @@ struct MessagesTests {
         #expect(connection.messagesSenders.isEmpty)
     }
 
+    @Test("An RCS business chat is a sender by its agent, never a person, and is offered once")
+    @MainActor func businessChatsAreSenders() {
+        let agent = "fedex_delivery_manager_qb0izrvv_agent@rbm.goog"
+        #expect(TextSender.isBusinessChat(agent))
+        #expect(!TextSender.isBusinessChat("jesse@example.com"))
+        #expect(
+            TextSender(handle: " FedEx_Delivery_Manager_qb0izrvv_agent@rbm.goog", name: "").id
+                == agent)
+        #expect(SkippedSender(handle: agent, count: 1, lastAt: afternoon).id == agent)
+        #expect(TextSender.defaults.contains { $0.id == agent })
+        // A list saved before the agents were built in gains them, once.
+        let defaults = UserDefaults(suiteName: "messages-tests-\(UUID().uuidString)")!
+        let connection = BridgeConnection(defaults: defaults, keyStore: nil)
+        let old = [TextSender(handle: "1-800-463-3339", name: "FedEx")]
+        defaults.set(
+            String(decoding: try! JSONEncoder().encode(old), as: UTF8.self),
+            forKey: BridgeConnection.Keys.messagesSenders)
+        let gained = connection.messagesSenders
+        #expect(gained.first == old.first)
+        #expect(gained.filter { TextSender.isBusinessChat($0.handle) }.count == 2)
+        // Removed from the window, an agent stays removed.
+        connection.setMessagesSenders(gained.filter { $0.id != agent })
+        #expect(!connection.messagesSenders.contains { $0.id == agent })
+    }
+
+    @Test("A carrier's text names its package by the link it sends")
+    func trackingFromTheLink() {
+        // FedEx's RCS text, with a made-up merchant and number - the repo is public.
+        let delivered =
+            "FedEx: A package from EXAMPLE ELECTRONICS was delivered 12/14 at 4:05P. See photo and rate delivery: fedex.com/t/000011112222/en_US Reply HELP for help."
+        #expect(CarrierTracking.number(in: delivered) == "000011112222")
+        #expect(
+            CarrierTracking.number(in: "View map: fedex.com/t/n/000011112222/en_US")
+                == "000011112222")
+        #expect(
+            CarrierTracking.number(
+                in: "Delivered: https://www.ups.com/track?loc=en_US&tracknum=1Z999AA10123456784")
+                == "1Z999AA10123456784")
+        #expect(CarrierTracking.number(in: "Your package was left at the front door") == nil)
+    }
+
+    @Test("A carrier's 'delivered' with its tracking number goes to the order, not the house")
+    func deliveredTextsEndTheOrder() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(
+            path: "messages-tests-\(UUID().uuidString.lowercased())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let now = afternoon
+        let casts = Casts()
+        let heard = Heard()
+        let agent = "fedex_delivery_manager_qb0izrvv_agent@rbm.goog"
+        let messages = [
+            // The order the mail knows: the order book takes it.
+            text(
+                1, from: agent,
+                "FedEx: A package from EXAMPLE ELECTRONICS was delivered. fedex.com/t/000011112222/en_US",
+                now: now),
+            // A package the mail never mentioned: a delivery at the house, as before.
+            text(
+                2, from: agent, "FedEx: A package was delivered. fedex.com/t/999988887777/en_US",
+                now: now),
+            // A business chat nobody allowed: skipped, and offered in the window.
+            text(3, from: "shop_example_agent@rbm.goog", "Your order shipped", now: now),
+        ]
+        let resolver = resolver
+        let source = MessagesSource(
+            directory: directory, house: house, zone: pacific, readGroupChats: false,
+            senders: TextSender.defaults, lookbackDays: 1,
+            fetch: { after, since in messages.filter { $0.rowID > (after ?? 0) && $0.date > since }
+            },
+            distill: { _, _, _ in
+                MessageReading(
+                    kind: .delivery, what: "package delivered", when: "",
+                    quote: "was delivered")
+            },
+            modelCheck: { nil },
+            resolver: { resolver },
+            hear: { word in
+                await heard.note(word)
+                return word.tracking == "000011112222"
+                    ? try! EntityID(validating: "order:fedex-000011112222") : nil
+            }
+        ) { await casts.note($0) }
+        await source.poll(now: now)
+        let words = await heard.words
+        #expect(words.map(\.tracking) == ["000011112222", "999988887777"])
+        #expect(words.allSatisfy { $0.status == .delivered && $0.carrier == "FedEx" })
+        #expect(words.first?.said == now)
+        // Only the package no order knows is a delivery at the house.
+        let events = await casts.events
+        #expect(events.count == 1)
+        #expect(events.first?.subjectIDs.first == house)
+        #expect(
+            events.first?.payload["value"] == .string("FedEx: package delivered (texted 1:40 PM)"))
+        #expect(await source.skippedSenders.map(\.handle) == ["shop_example_agent@rbm.goog"])
+    }
+
     @Test(
         "An allowed business tells April something to act on: a notice on the business, never a person's"
     )
@@ -328,4 +424,9 @@ private actor Looked {
         senders.append(sender)
         contexts.append(context)
     }
+}
+
+private actor Heard {
+    private(set) var words: [CarrierWord] = []
+    func note(_ word: CarrierWord) { words.append(word) }
 }

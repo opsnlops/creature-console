@@ -19,22 +19,62 @@ struct TextMessage: Equatable, Sendable {
 /// she allows from the Senders window - and what the birds call it.
 struct TextSender: Equatable, Sendable, Codable, Identifiable {
     /// The number as Messages shows it; matched by its digits, so "1 (800) 463-3339" and
-    /// "+18004633339" are the same sender.
+    /// "+18004633339" are the same sender. Or a business chat's agent, as Messages has it.
     var handle: String
     /// What the sender is called in the fact: "FedEx".
     var name: String
 
-    var id: String { PersonResolver.phoneKey(handle) }
+    var id: String { Self.key(handle) }
+
+    /// How a handle is matched: a number by its last ten digits; a business chat's agent
+    /// ("…_agent@rbm.goog") by its whole name, since it has no number at all.
+    static func key(_ handle: String) -> String {
+        isBusinessChat(handle)
+            ? handle.trimmingCharacters(in: .whitespaces).lowercased()
+            : PersonResolver.phoneKey(handle)
+    }
+
+    /// An RCS business chat - "FedEx Delivery Manager, verified" in Messages - whose handle
+    /// looks like an email address but is a business's agent, never a person with a card.
+    static func isBusinessChat(_ handle: String) -> Bool {
+        handle.trimmingCharacters(in: .whitespaces).lowercased().hasSuffix("@rbm.goog")
+    }
 
     /// The carriers that text a delivery, read unless April removes them: FedEx Delivery
-    /// Manager (1-800-GO-FEDEX), UPS My Choice, USPS, and Amazon. A FedEx package came on
-    /// 2026-09-18 and the birds never heard - nothing was listed, and nothing meant nobody.
+    /// Manager (1-800-GO-FEDEX, and its two RCS business agents), UPS My Choice, USPS, and
+    /// Amazon. A FedEx package came on 2026-09-18 and the birds never heard - nothing was
+    /// listed, and nothing meant nobody; on 2026-12-14 FedEx's "delivered" came over RCS from
+    /// an agent, which the Bridge took for an email address and skipped unseen, and the birds
+    /// expected the package all the next day (#338).
     static let defaults = [
         TextSender(handle: "1-800-463-3339", name: "FedEx"),
+        TextSender(handle: "fedex_delivery_manager_qb0izrvv_agent@rbm.goog", name: "FedEx"),
+        TextSender(handle: "fedex_tracking_lkavmc1s_agent@rbm.goog", name: "FedEx"),
         TextSender(handle: "69877", name: "UPS"),
         TextSender(handle: "28777", name: "USPS"),
         TextSender(handle: "262966", name: "Amazon"),
     ]
+
+    /// The carriers there were before the Bridge remembered which it had offered: a saved list
+    /// has already had its say about these, and gains only the ones added since.
+    static let firstDefaultIDs: Set<String> = ["8004633339", "69877", "28777", "262966"]
+}
+
+/// The tracking number in a carrier's text - the link it sends ("fedex.com/t/<number>/"), or
+/// a number with a carrier's shape - which joins the text to the order the mail made (#338).
+/// A shape, not a meaning: whether the package came is the model's to say.
+enum CarrierTracking {
+    static let linkPatterns = [
+        // FedEx's short link: fedex.com/t/<number>/, sometimes with a locale before it.
+        #"(?i)fedex\.com/(?:[a-z]{2}-[a-z]{2}/)?t/([0-9]{12,22})\b"#,
+        // The carriers' tracking pages, by their query: FedEx, UPS, USPS.
+        #"(?i)[?&](?:tracknumbers|trknbr|tracknum|tlabels|trackingnumber|inquirynumber1)=([A-Z0-9]{8,34})\b"#,
+    ]
+
+    static func number(in text: String) -> String? {
+        MailReader.first(of: linkPatterns, in: text)
+            ?? MailReader.first(of: MailReader.trackingPatterns, in: text)
+    }
 }
 
 /// A number that texted April and was skipped unread - nobody mapped, nothing allowed - with
@@ -44,7 +84,7 @@ struct SkippedSender: Equatable, Sendable, Codable, Identifiable {
     var count: Int
     var lastAt: Date
 
-    var id: String { PersonResolver.phoneKey(handle) }
+    var id: String { TextSender.key(handle) }
 
     /// Two weeks without a text, and the number is dropped from the window.
     static let remembered: TimeInterval = 14 * 86_400

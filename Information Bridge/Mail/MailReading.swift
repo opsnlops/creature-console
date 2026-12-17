@@ -240,7 +240,7 @@ enum MailReader {
         return address.split(separator: "@").first.map(String.init) ?? address
     }
 
-    private static func first(of patterns: [String], in text: String) -> String? {
+    static func first(of patterns: [String], in text: String) -> String? {
         for pattern in patterns {
             if let value = firstGroup(pattern, in: text) { return value }
         }
