@@ -79,8 +79,15 @@ final class SixAxisJoystick: Joystick {
             xButtonPressed: false, yButtonPressed: false,
             serialNumber: nil, versionNumber: nil, manufacturer: nil))
 
+    // The ACW joystick has no face buttons. Keep the system gamepad available for cues
+    // even when the ACW joystick is selected for motion.
+    lazy var playbackCue = GamepadPlaybackCue()
+
     var controller: GCController? {
         didSet {
+            guard controller !== oldValue else { return }
+            oldValue?.extendedGamepad?.valueChangedHandler = nil
+            oldValue?.extendedGamepad?.buttonX.pressedChangedHandler = nil
             registerValueChangedHandler()
             // A haptics engine belongs to the controller that made it.
             releaseHapticsEngine()
@@ -190,9 +197,23 @@ final class SixAxisJoystick: Joystick {
     private func registerValueChangedHandler() {
         guard let gamepad = controller?.extendedGamepad else {
             // Controller went away (or isn't an extended gamepad) — publish disconnected.
+            playbackCue.setController(symbol: nil, isPressed: false)
             mirror.update(currentState())
             logger.info("no extended gamepad connected; joystick mirror marked disconnected")
             return
+        }
+
+        // Use the event's pressed value. Re-reading the pad can miss a quick tap if
+        // the button has already been released by the time the main queue handles it.
+        playbackCue.setController(symbol: getXButtonSymbol(), isPressed: gamepad.buttonX.isPressed)
+        gamepad.buttonX.pressedChangedHandler = { [weak self] button, _, pressed in
+            let source = ObjectIdentifier(button)
+            MainActor.assumeIsolated {
+                guard let self, let current = self.controller?.extendedGamepad?.buttonX,
+                    ObjectIdentifier(current) == source
+                else { return }
+                self.playbackCue.buttonChanged(isPressed: pressed)
+            }
         }
 
         gamepad.valueChangedHandler = { [weak self] _, _ in

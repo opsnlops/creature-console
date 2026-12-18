@@ -270,6 +270,7 @@
 		A0D10000000000000000F002 /* ExportableAudioFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F001 /* ExportableAudioFileTests.swift */; };
 		A0D10000000000000000F102 /* StageMetalSurfaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F101 /* StageMetalSurfaceTests.swift */; };
 		A0D10000000000000000F112 /* StageReplayAudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F111 /* StageReplayAudioTests.swift */; };
+		BD250D051A473DB5C9A98B82 /* GamepadPlaybackCueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD250D051A473DB5C9A98B81 /* GamepadPlaybackCueTests.swift */; };
 		A93D4886BE8CC2A68D8DA3E4 /* DialogScriptModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39C645F79C1B9173BAF5DD6F /* DialogScriptModel.swift */; };
 		AA0100000000000000000B01 /* StageModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100000000000000000A01 /* StageModel.swift */; };
 		AA0100000000000000000B02 /* StageImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100000000000000000A02 /* StageImporter.swift */; };
@@ -327,7 +328,9 @@
 		FEA1B1E7000000000000006F /* PlaylistEditSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA1B1E7000000000000006E /* PlaylistEditSheets.swift */; };
 		FEA1B1E70000000000000071 /* PlaylistDetailComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA1B1E70000000000000070 /* PlaylistDetailComponents.swift */; };
 		FEA1B1E70000000000000073 /* AdHocAnimationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA1B1E70000000000000072 /* AdHocAnimationViews.swift */; };
+		BD250D051A473DB5C9A98B73 /* GamepadPlaybackCue.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD250D051A473DB5C9A98B72 /* GamepadPlaybackCue.swift */; };
 		FEA1B1E70000000000000074 /* AdHocAnimationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA1B1E70000000000000072 /* AdHocAnimationViews.swift */; };
+		BD250D051A473DB5C9A98B74 /* GamepadPlaybackCue.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD250D051A473DB5C9A98B72 /* GamepadPlaybackCue.swift */; };
 		FEA1B1E70000000000000076 /* AdHocSoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA1B1E70000000000000075 /* AdHocSoundViews.swift */; };
 		FEA1B1E70000000000000077 /* AdHocSoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA1B1E70000000000000075 /* AdHocSoundViews.swift */; };
 		FEA1B1E70000000000000079 /* SensorDataTables.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA1B1E70000000000000078 /* SensorDataTables.swift */; };
@@ -636,6 +639,7 @@
 		A0D10000000000000000F001 /* ExportableAudioFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportableAudioFileTests.swift; sourceTree = "<group>"; };
 		A0D10000000000000000F101 /* StageMetalSurfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageMetalSurfaceTests.swift; sourceTree = "<group>"; };
 		A0D10000000000000000F111 /* StageReplayAudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageReplayAudioTests.swift; sourceTree = "<group>"; };
+		BD250D051A473DB5C9A98B81 /* GamepadPlaybackCueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadPlaybackCueTests.swift; sourceTree = "<group>"; };
 		A7583072103539A48354EC0F /* MusicLibraryPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MusicLibraryPickerSheet.swift; path = "Sources/Creature Console/View/Music/MusicLibraryPickerSheet.swift"; sourceTree = SOURCE_ROOT; };
 		A973B4D66B92EEC8119BCD78 /* MusicWaveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MusicWaveform.swift; path = "Sources/Creature Console/View/Music/MusicWaveform.swift"; sourceTree = SOURCE_ROOT; };
 		AA0100000000000000000A01 /* StageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StageModel.swift; path = "Sources/Creature Console/Model/Stage/StageModel.swift"; sourceTree = SOURCE_ROOT; };
@@ -676,6 +680,7 @@
 		FEA1B1E70000000000000067 /* SACNUniverseGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SACNUniverseGridView.swift; sourceTree = "<group>"; };
 		FEA1B1E7000000000000006A /* RenameAnimationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenameAnimationSheet.swift; sourceTree = "<group>"; };
 		FEA1B1E7000000000000006C /* FilmingCountdownOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmingCountdownOverlay.swift; sourceTree = "<group>"; };
+		BD250D051A473DB5C9A98B72 /* GamepadPlaybackCue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadPlaybackCue.swift; sourceTree = "<group>"; };
 		FEA1B1E7000000000000006E /* PlaylistEditSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistEditSheets.swift; sourceTree = "<group>"; };
 		FEA1B1E70000000000000070 /* PlaylistDetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailComponents.swift; sourceTree = "<group>"; };
 		FEA1B1E70000000000000072 /* AdHocAnimationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdHocAnimationViews.swift; sourceTree = "<group>"; };
@@ -1211,6 +1216,7 @@
 				A0D10000000000000000F001 /* ExportableAudioFileTests.swift */,
 				A0D10000000000000000F101 /* StageMetalSurfaceTests.swift */,
 				A0D10000000000000000F111 /* StageReplayAudioTests.swift */,
+				BD250D051A473DB5C9A98B81 /* GamepadPlaybackCueTests.swift */,
 				118331922C005A5B0017DC2A /* Creature Console */,
 				1183318A2C0056DB0017DC2A /* Common */,
 			);
@@ -1359,6 +1365,7 @@
 				114C9AB12A117A620025D40B /* AnimationWaveformEditor.swift */,
 				118BF8722A255F5300D80AE6 /* AnimationTable.swift */,
 				FEA1B1E7000000000000006C /* FilmingCountdownOverlay.swift */,
+				BD250D051A473DB5C9A98B72 /* GamepadPlaybackCue.swift */,
 				FEA1B1E7000000000000006A /* RenameAnimationSheet.swift */,
 				11A61AA22BFC3739000A1B48 /* TrackViewer.swift */,
 				11AB0000000000000000D001 /* TrackDialogSection.swift */,
@@ -2510,6 +2517,7 @@
 				FEA1B1E70000000000000076 /* AdHocSoundViews.swift in Sources */,
 				FEA1B1E70000000000000091 /* AdHocExchangeViews.swift in Sources */,
 				FEA1B1E70000000000000073 /* AdHocAnimationViews.swift in Sources */,
+				BD250D051A473DB5C9A98B73 /* GamepadPlaybackCue.swift in Sources */,
 				11F9A0112F0C123400123456 /* TVSoundboardView.swift in Sources */,
 				11F9A0132F0C123400123456 /* TVAnimationTriggerView.swift in Sources */,
 				11F9A0152F0C123400123456 /* TVUserFeedback.swift in Sources */,
@@ -2623,6 +2631,7 @@
 				A0D10000000000000000F002 /* ExportableAudioFileTests.swift in Sources */,
 				A0D10000000000000000F102 /* StageMetalSurfaceTests.swift in Sources */,
 				A0D10000000000000000F112 /* StageReplayAudioTests.swift in Sources */,
+				BD250D051A473DB5C9A98B82 /* GamepadPlaybackCueTests.swift in Sources */,
 				114B7E6F2E90D57300F5D1EC /* AnimationMetadataImporterTests.swift in Sources */,
 				114B7E662E90D16F00F5D1EC /* PlaylistModelTests.swift in Sources */,
 				114B7E6B2E90D1B700F5D1EC /* ServerLogModelTests.swift in Sources */,
@@ -2706,6 +2715,7 @@
 				FEA1B1E70000000000000077 /* AdHocSoundViews.swift in Sources */,
 				FEA1B1E70000000000000092 /* AdHocExchangeViews.swift in Sources */,
 				FEA1B1E70000000000000074 /* AdHocAnimationViews.swift in Sources */,
+				BD250D051A473DB5C9A98B74 /* GamepadPlaybackCue.swift in Sources */,
 				11AB0000000000000000B003 /* ShareableSoundButton.swift in Sources */,
 				11AB0000000000000000B013 /* DialogProvenanceView.swift in Sources */,
 				11C7F0A42F2A6D2C009A1B2C /* SACNUniverseMonitorView.swift in Sources */,
@@ -3000,7 +3010,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.64.0;
+				MARKETING_VERSION = 2.65.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-Console";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
@@ -3055,7 +3065,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.64.0;
+				MARKETING_VERSION = 2.65.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-Console";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
