@@ -1,3 +1,17 @@
+creature-cli (2.113.5+world0.76.5+house0.10.6+gateway0.2.6+body0.2.9) unstable; urgency=medium
+
+  * Metrics are exported every 5 minutes instead of every 60 seconds.
+    Each export is one Honeycomb event per series, so this was the
+    largest steady source of events; OTEL_METRIC_EXPORT_INTERVAL still
+    overrides it (#345).
+  * creature-world records one span per cursor query. The Find and
+    Aggregate span already covers every batch; MongoKitten's span for
+    each round trip inside it is no longer recorded (#345).
+  * creature-world and creature-house ship #334's exporter fix: they
+    stop tracing their own OTLP log uploads (#345).
+
+ -- April White <april@creature.engineering>  Thu, 17 Dec 2026 18:53:17 -0800
+
 creature-cli (2.113.3+world0.76.4+house0.10.5+gateway0.2.5+body0.2.8) unstable; urgency=medium
 
   * The shared REST client logs at the level each program was started

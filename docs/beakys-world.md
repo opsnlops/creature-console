@@ -19,6 +19,18 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
+### 0.0i Less telemetry, the same visibility — 2026-12-17 (#333, #334, #345)
+
+CLI/agent/MQTT `2.113.5`, body `0.2.9`, World `0.76.5`, house `0.10.6`, gateway `0.2.6`. Honeycomb
+throttled the team to ~1 event in 10 from 2026-12-11 to 2026-12-17; unthrottled, production sent
+~28k events/hour. creature-mqtt reloads only the animation list that changed (#333). The shared
+REST client logs at each program's level, and services no longer trace their own log uploads
+(#334). Metrics export every 5 minutes, not 60 seconds (`OTEL_METRIC_EXPORT_INTERVAL` overrides),
+and World records one span per cursor query: the `Find<ns>` / `Aggregate<ns>` span, which covers
+every `getMore`, without MongoKitten's per-round-trip `MongoKitten.Find<ns>(.getMore)` spans
+(#345). Still open: creature-server's idle-loop traces (~13 spans per idle animation) and its
+60-second metrics, and World's traced health checks.
+
 ### 0.0h World MCP tools say they only read — 2026-12-05 (#317)
 
 World `0.76.2`. `tools/list` now gives every tool a `title` and annotations (`readOnlyHint: true`,

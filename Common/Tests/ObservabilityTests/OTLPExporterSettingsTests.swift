@@ -53,3 +53,52 @@ func heartbeatDatabaseParent() async throws {
     #expect(ordinary.context[Marker.self] == "driver")
     ordinary.end()
 }
+
+@Suite("World records one span per cursor query (#345)")
+struct CursorRoundTripTests {
+    @Test(
+        "MongoKitten's round trips inside a cursor are dropped",
+        arguments: [
+            "MongoKitten.Find<creature_world.facts>",
+            "MongoKitten.Find<creature_world.facts>.getMore",
+            "MongoKitten.Aggregate<creature_world.facts>",
+            "MongoKitten.Aggregate<creature_world.facts>.getMore",
+        ])
+    func roundTripsDropped(name: String) {
+        #expect(WorldDatabaseTracing.isCursorRoundTrip(name))
+    }
+
+    @Test(
+        "The cursor's own span, and every other operation's only span, are kept",
+        arguments: [
+            "Find<creature_world.facts>",
+            "Aggregate<creature_world.facts>",
+            "MongoKitten.Insert<creature_world.world_events>",
+            "MongoKitten.FindAndModify<creature_world.facts>",
+            "MongoKitten.UpdateMany<creature_world.facts>",
+            "MongoKitten.Upsert<creature_world.scenes>",
+            "MongoKitten.AuthenticateSASL",
+            "world.event.accept",
+        ])
+    func othersKept(name: String) {
+        #expect(!WorldDatabaseTracing.isCursorRoundTrip(name))
+    }
+
+    @Test("A round trip starts under a parent the sampler drops; its siblings keep the caller's")
+    func roundTripParent() {
+        enum Marker: ServiceContextKey { typealias Value = String }
+        var caller = ServiceContext.topLevel
+        caller[Marker.self] = "caller"
+        let tracer = WorldDatabaseTracer(base: NoOpTracer())
+
+        let roundTrip = tracer.startSpan(
+            "MongoKitten.Find<creature_world.facts>.getMore", context: caller)
+        #expect(roundTrip.context[Marker.self] == nil)
+        roundTrip.end()
+
+        let write = tracer.startSpan(
+            "MongoKitten.Insert<creature_world.world_events>", context: caller)
+        #expect(write.context[Marker.self] == "caller")
+        write.end()
+    }
+}
