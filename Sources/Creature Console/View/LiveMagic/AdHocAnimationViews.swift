@@ -15,6 +15,7 @@ struct AdHocAnimationListView: View {
     @State private var isLoading = false
     @State private var errorAlert: ErrorAlert?
     @PlaylistResumePreference private var resumePlaylistAfterPlayback: Bool
+    @State private var cueOwner = UUID()
     @State private var playingAnimationId: AnimationIdentifier?
     @State private var playTask: Task<Void, Never>?
 
@@ -38,6 +39,7 @@ struct AdHocAnimationListView: View {
                 ) { animation in
                     AdHocAnimationRow(
                         animation: animation,
+                        cueOwner: cueOwner,
                         playAction: {
                             triggerPlayback(for: animation.animationId)
                         },
@@ -87,6 +89,7 @@ struct AdHocAnimationListView: View {
             playTask?.cancel()
             playTask = nil
         }
+        .gamepadPlaybackCue(owner: cueOwner)
         .errorAlert($errorAlert)
     }
 
@@ -131,64 +134,49 @@ struct AdHocAnimationListView: View {
 
 private struct AdHocAnimationRow: View {
     let animation: AdHocAnimationSummary
-    let playAction: (() -> Void)?
+    let cueOwner: UUID
+    let playAction: @MainActor () -> Void
     let isPlaying: Bool
-
-    init(
-        animation: AdHocAnimationSummary,
-        playAction: (() -> Void)? = nil,
-        isPlaying: Bool = false
-    ) {
-        self.animation = animation
-        self.playAction = playAction
-        self.isPlaying = isPlaying
-    }
 
     var body: some View {
         #if os(macOS)
             HStack(alignment: .center, spacing: 12) {
                 navigationLink
-                if let playAction {
-                    Button(action: playAction) {
-                        if isPlaying {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Label("Play", systemImage: "play.fill")
-                                .labelStyle(.titleAndIcon)
-                        }
+                Button(action: playAction) {
+                    if isPlaying {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Label("Play", systemImage: "play.fill")
+                            .labelStyle(.titleAndIcon)
                     }
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.small)
-                    .disabled(isPlaying)
-                    .help("Play this ad-hoc animation on the connected creature")
                 }
+                .buttonStyle(.glassProminent)
+                .controlSize(.small)
+                .disabled(isPlaying)
+                .help("Play this ad-hoc animation on the connected creature")
             }
-            .contextMenu {
-                if let playAction {
-                    Button {
-                        playAction()
-                    } label: {
-                        Label("Play on Server", systemImage: "play.fill")
-                    }
-                    .disabled(isPlaying)
-                }
-                copyIdButton
-            }
+            .contextMenu { playbackMenu }
         #else
-            navigationLink
-                .contextMenu {
-                    if let playAction {
-                        Button {
-                            playAction()
-                        } label: {
-                            Label("Play on Server", systemImage: "play.fill")
-                        }
-                        .disabled(isPlaying)
-                    }
-                    copyIdButton
-                }
+            navigationLink.contextMenu { playbackMenu }
         #endif
+    }
+
+    @ViewBuilder
+    private var playbackMenu: some View {
+        Button(action: playAction) {
+            Label("Play on Server", systemImage: "play.fill")
+        }
+        .disabled(isPlaying)
+
+        let cue = JoystickManager.shared.sixAxisJoystick.playbackCue
+        Button {
+            cue.arm(owner: cueOwner, title: animation.metadata.title, play: playAction)
+        } label: {
+            Label("Play on Server Cued", systemImage: "gamecontroller")
+        }
+        .disabled(isPlaying || cue.pending != nil)
+        copyIdButton
     }
 
     private var navigationLink: some View {

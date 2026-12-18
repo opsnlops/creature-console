@@ -61,6 +61,7 @@ struct AnimationTable: View {
     @State private var renameAnimationTask: Task<Void, Never>? = nil
     @State private var isRenamingAnimation = false
     @State private var filmingCue = FilmingCue()
+    @State private var cueOwner = UUID()
 
     /// Transient confirmation for successful actions (scheduling, rename, delete, lip sync).
     /// The server returns a detailed message ("Animation scheduled from frame X to Y") —
@@ -130,6 +131,20 @@ struct AnimationTable: View {
                                 "Play on Server (Universe \(activeUniverse))", systemImage: "play")
                         }
                         .disabled(!hasSelection)
+
+                        Button {
+                            if let targetId {
+                                cuePlayback(animationId: targetId)
+                            }
+                        } label: {
+                            Label(
+                                "Play on Server Cued (Universe \(activeUniverse))",
+                                systemImage: "gamecontroller")
+                        }
+                        .disabled(
+                            !hasSelection || filmingCue.isRunning
+                                || JoystickManager.shared.sixAxisJoystick.playbackCue.pending != nil
+                        )
 
                         Button {
                             playAnimationForFilming(animationId: targetId)
@@ -359,6 +374,7 @@ struct AnimationTable: View {
                 logger.debug("onChange() in AnimationTable")
             }
             .errorAlert($errorAlert, dismissLabel: "Fiiiiiine")
+            .gamepadPlaybackCue(owner: cueOwner)
             .overlay {
                 if let phase = filmingCue.phase {
                     FilmingCountdownOverlay(phase: phase, onCancel: filmingCue.cancel)
@@ -805,20 +821,25 @@ struct AnimationTable: View {
             return
         }
 
-        scheduleAnimationPlayback(animationId: animationId)
+        scheduleAnimationPlayback(animationId: animationId, universe: activeUniverse)
+    }
+
+    private func cuePlayback(animationId: AnimationIdentifier) {
+        let universe = activeUniverse
+        let title = "\(animationTitle(for: animationId)) · Universe \(universe)"
+        JoystickManager.shared.sixAxisJoystick.playbackCue.arm(owner: cueOwner, title: title) {
+            scheduleAnimationPlayback(animationId: animationId, universe: universe)
+        }
     }
 
     @MainActor
-    private func scheduleAnimationPlayback(animationId: AnimationIdentifier) {
+    private func scheduleAnimationPlayback(
+        animationId: AnimationIdentifier, universe: UniverseIdentifier
+    ) {
         playAnimationTask?.cancel()
-        playAnimationTask = makePlayAnimationTask(animationId: animationId)
-    }
-
-    private func makePlayAnimationTask(animationId: AnimationIdentifier) -> Task<Void, Never> {
         let manager = creatureManager
-        let universe = activeUniverse
 
-        return Task {
+        playAnimationTask = Task {
             let result = await manager.playStoredAnimationOnServer(
                 animationId: animationId, universe: universe)
             switch result {
@@ -846,7 +867,9 @@ struct AnimationTable: View {
             onCueFailure: { message in
                 errorAlert = ErrorAlert(title: "Unable to Play Alignment Sound", message: message)
             },
-            action: { scheduleAnimationPlayback(animationId: animationId) }
+            action: {
+                scheduleAnimationPlayback(animationId: animationId, universe: activeUniverse)
+            }
         )
     }
 
