@@ -1,3 +1,10 @@
+creature-cli (2.113.4+world0.76.4+house0.10.5+gateway0.2.5+body0.2.8) unstable; urgency=medium
+
+  * creature-agent: Beaky's nights - her memory of the day and the
+    librarian's filing - move from gpt-6.2-astra to gpt-6.3-astra (#327).
+
+ -- April White <april@creature.engineering>  Tue, 15 Dec 2026 18:30:00 -0800
+
 creature-cli (2.113.3+world0.76.4+house0.10.5+gateway0.2.5+body0.2.8) unstable; urgency=medium
 
   * The shared REST client logs at the level each program was started

@@ -121,6 +121,9 @@ latency and cache reads after the deploy. Agent `2.110.3` (#298, same day): her 
 librarian move from `gpt-6-astra` to `gpt-6.2-astra` ($8/$40, from $10/$50), and the chorus's
 nights from `gpt-6.1-sol` to `gpt-6.2-sol` (same price); a batch already in flight finishes on
 the model it was sent with. Watch the next night in the Nightly panel.
+Agent `2.113.4` (#327, 2026-12-15): her nights and the librarian move on to `gpt-6.3-astra` (the
+librarian runs on her `llmMemoryModel`; her days and the chorus are unchanged). Watch the next
+night in the Nightly panel.
 The flock's production configs are in the package now too (`debian/creature-agent-<bird>.yaml`,
 installed as `/etc/creature/agent/<bird>.yaml` conffiles), cleaned of the MQTT-agent copy they
 started as; `llmSystemPrompt` is no longer required beside a persona file. **On the first upgrade
