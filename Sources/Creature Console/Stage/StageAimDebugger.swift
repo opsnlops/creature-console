@@ -185,7 +185,9 @@ struct StageAimDebugger: View {
     private func inspector(_ cast: [StageHead], mix: StageReplayMix) -> some View {
         Form {
             Section("Motion") {
-                Picker("Source", selection: Binding(get: { animationID }, set: choose)) {
+                // A closure, not `set: choose`: Xcode 26.6's compiler crashes building the
+                // @isolated(any) thunk for a method passed as the setter (#343).
+                Picker("Source", selection: Binding(get: { animationID }, set: { choose($0) })) {
                     Text("Static aim").tag(String?.none)
                     ForEach(animations) { animation in
                         Text(animation.title.isEmpty ? animation.id : animation.title).tag(
