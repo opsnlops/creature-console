@@ -129,6 +129,12 @@ public func runTelemetry(_ services: [any Service]) async throws {
     try await group.run()
 }
 
+/// How often metrics are exported. Each export is one Honeycomb event per distinct set of
+/// attributes, sent whether or not the value moved, so swift-otel's 60-second default made
+/// metrics the largest steady source of events (#345). `OTEL_METRIC_EXPORT_INTERVAL`, in
+/// milliseconds, still overrides it.
+let metricExportInterval: Duration = .seconds(300)
+
 /// Both paths: `exporter` nil reads the endpoint from the environment, as the services do.
 private func bootstrapOTLP(
     serviceName: String, exporter: OTLPExporterSettings?,
@@ -152,6 +158,7 @@ private func bootstrapOTLP(
             config.logs.otlpExporter.headers = exporter.headerPairs
         }
         config.metrics.durationHistogramBuckets = durationHistogramBuckets
+        config.metrics.exportInterval = metricExportInterval
         configure(&config)
         return config
     }
