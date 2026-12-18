@@ -19,17 +19,22 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
-### 0.0i Less telemetry, the same visibility — 2026-12-17 (#333, #334, #345)
+### 0.0i Less telemetry, the same visibility — 2026-12-17 (#333, #334, #345, #347)
 
-CLI/agent/MQTT `2.113.5`, body `0.2.9`, World `0.76.5`, house `0.10.6`, gateway `0.2.6`. Honeycomb
+CLI/agent/MQTT `2.113.5`, body `0.2.9`, World `0.76.6`, house `0.10.6`, gateway `0.2.6`. Honeycomb
 throttled the team to ~1 event in 10 from 2026-12-11 to 2026-12-17; unthrottled, production sent
 ~28k events/hour. creature-mqtt reloads only the animation list that changed (#333). The shared
 REST client logs at each program's level, and services no longer trace their own log uploads
 (#334). Metrics export every 5 minutes, not 60 seconds (`OTEL_METRIC_EXPORT_INTERVAL` overrides),
 and World records one span per cursor query: the `Find<ns>` / `Aggregate<ns>` span, which covers
 every `getMore`, without MongoKitten's per-round-trip `MongoKitten.Find<ns>(.getMore)` spans
-(#345). Still open: creature-server's idle-loop traces (~13 spans per idle animation) and its
-60-second metrics, and World's traced health checks.
+(#345). World keeps the database spans of 1 event in 10, decided per processing run and marked
+`SampleRate = 10`; `world.event.accept` / `world.event.process` stay on every event, and
+`world.event.database_spans` on the process span says whether that event's database spans were
+kept (#347). Those 7 spans an event were ~40% of what was left: after #345/#346 production was
+~14.6k events/hour. creature-server 3.54.5 (2026-12-18) samples its idle work 1 in 10 and
+exports metrics every 5 minutes (opsnlops/creature-server#295). Still open: World's traced health
+checks (~60/hour), and regserver (~4.8k/hour, not ours).
 
 ### 0.0h World MCP tools say they only read — 2026-12-05 (#317)
 

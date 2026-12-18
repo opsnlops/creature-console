@@ -1,3 +1,14 @@
+creature-cli (2.113.5+world0.76.6+house0.10.6+gateway0.2.6+body0.2.9) unstable; urgency=medium
+
+  * creature-world keeps the database spans of one event in ten. Every
+    event made seven - the dedupe finds, the sequence counter, the
+    insert, the fact writes and the processing marker - the same way
+    each time. Kept spans carry SampleRate 10, so Honeycomb's counts
+    stay right; world.event.accept and world.event.process stay on
+    every event (#347).
+
+ -- April White <april@creature.engineering>  Thu, 17 Dec 2026 20:49:37 -0800
+
 creature-cli (2.113.5+world0.76.5+house0.10.6+gateway0.2.6+body0.2.9) unstable; urgency=medium
 
   * Metrics are exported every 5 minutes instead of every 60 seconds.
