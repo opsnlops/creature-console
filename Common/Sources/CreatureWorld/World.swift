@@ -295,13 +295,17 @@ private struct WorldEventProcessor: Sendable {
     /// restart, the house's snapshot of a person after its own restart - were reduced again,
     /// laying their first day's facts over newer ones. On 2026-10-22 April's observed presence
     /// became the 13 September assumption at a deploy (#259).
-    private func wasProcessed(_ event: WorldEventEnvelope, at now: Date) async throws -> Bool {
+    private func wasProcessed(
+        _ event: WorldEventEnvelope, at now: Date, databaseSpans: DatabaseSpanSample
+    ) async throws -> Bool {
         if let receivedAt = event.receivedAt,
             now.timeIntervalSince(receivedAt) >= eventStore.processingRetention
         {
             return true
         }
-        return try await eventStore.isProcessed(eventID: event.eventID)
+        let eventStore = self.eventStore
+        let eventID = event.eventID
+        return try await databaseSpans.run { try await eventStore.isProcessed(eventID: eventID) }
     }
 
     func process(
@@ -309,6 +313,11 @@ private struct WorldEventProcessor: Sendable {
         reduce: @escaping @Sendable (WorldEventEnvelope) async throws -> WorldReduction,
         publish: @escaping @Sendable ([WorldDelta]) async -> Void
     ) async throws -> WorldEventAcceptance {
+        // Every database call of this run, the root event's and its descendants', is recorded or
+        // dropped together (#347).
+        let databaseSpans = DatabaseSpanSample.draw()
+        let eventStore = self.eventStore
+        let factStore = self.factStore
         do {
             var pendingEvents = [rootEvent]
             var nextEventIndex = 0
@@ -320,8 +329,9 @@ private struct WorldEventProcessor: Sendable {
                 let proposedEvent = pendingEvents[nextEventIndex]
                 nextEventIndex += 1
                 let receivedAt = await clock.now
-                let appendResult = try await eventStore.append(
-                    proposedEvent, receivedAt: receivedAt)
+                let appendResult = try await databaseSpans.run {
+                    try await eventStore.append(proposedEvent, receivedAt: receivedAt)
+                }
                 let acceptance = WorldEventAcceptance(appendResult)
                 if rootAcceptance == nil {
                     rootAcceptance = acceptance
@@ -330,13 +340,15 @@ private struct WorldEventProcessor: Sendable {
 
                 let acceptedEvent = acceptance.event
                 if acceptance.disposition != .accepted,
-                    try await wasProcessed(acceptedEvent, at: receivedAt)
+                    try await wasProcessed(
+                        acceptedEvent, at: receivedAt, databaseSpans: databaseSpans)
                 {
                     continue
                 }
 
                 let reduction = try await withSpan("world.event.process") { span in
                     World.setEventAttributes(on: span, event: acceptedEvent)
+                    span.attributes["world.event.database_spans"] = databaseSpans.kept
                     if let sequence = acceptedEvent.worldSequence {
                         span.attributes["world.sequence"] = sequence
                     }
@@ -352,19 +364,25 @@ private struct WorldEventProcessor: Sendable {
                     for fact in reduction.changedFacts {
                         // One current value per subject and predicate: the newer fact closes
                         // the older, and the older points at what replaced it.
-                        try await factStore.supersede(by: fact)
-                        try await factStore.save(fact)
+                        try await databaseSpans.run {
+                            try await factStore.supersede(by: fact)
+                            try await factStore.save(fact)
+                        }
                     }
                     // What the event made moot, found in the store and ended the same way, so
                     // they leave the deltas like any other change.
                     for retraction in reduction.retractions {
-                        let moot = try await factStore.currentFacts(
-                            subjectID: retraction.subjectID, at: acceptedEvent.occurredAt
-                        ).filter { retraction.ends($0, by: acceptedEvent) }
+                        let subjectID = retraction.subjectID
+                        let occurredAt = acceptedEvent.occurredAt
+                        let moot = try await databaseSpans.run {
+                            try await factStore.currentFacts(subjectID: subjectID, at: occurredAt)
+                        }.filter { retraction.ends($0, by: acceptedEvent) }
                         for old in moot {
                             let gone = try retraction.ending(old, by: acceptedEvent)
-                            try await factStore.supersede(by: gone)
-                            try await factStore.save(gone)
+                            try await databaseSpans.run {
+                                try await factStore.supersede(by: gone)
+                                try await factStore.save(gone)
+                            }
                             reduction.changedFacts.append(gone)
                         }
                     }
@@ -405,10 +423,10 @@ private struct WorldEventProcessor: Sendable {
             // regenerates the batch while already-complete descendants remain idempotent.
             let processedAt = await clock.now
             for processedEvent in processedEvents.reversed() {
-                try await eventStore.markProcessed(
-                    eventID: processedEvent.event.eventID,
-                    processedAt: processedAt
-                )
+                let eventID = processedEvent.event.eventID
+                try await databaseSpans.run {
+                    try await eventStore.markProcessed(eventID: eventID, processedAt: processedAt)
+                }
             }
             telemetry.processedCounter.increment(by: processedEvents.count)
             return rootAcceptance

@@ -1,4 +1,5 @@
 import Foundation
+import InMemoryTracing
 import Testing
 import Tracing
 
@@ -100,5 +101,62 @@ struct CursorRoundTripTests {
             "MongoKitten.Insert<creature_world.world_events>", context: caller)
         #expect(write.context[Marker.self] == "caller")
         write.end()
+    }
+}
+
+@Suite("World keeps the database spans of one event in ten (#347)")
+struct DatabaseSpanSampleTests {
+    enum Marker: ServiceContextKey { typealias Value = String }
+
+    @Test("A kept event's database spans carry its SampleRate and keep their parent")
+    func keptCarriesSampleRate() async throws {
+        var caller = ServiceContext.topLevel
+        caller[Marker.self] = "caller"
+        let context = caller
+        let tracer = WorldDatabaseTracer(base: InMemoryTracer())
+        let sample = DatabaseSpanSample(rate: 10, kept: true)
+        let span = await sample.run {
+            #expect(WorldDatabaseTracing.isScoped)
+            return tracer.startSpan(
+                "MongoKitten.Insert<creature_world.world_events>", context: context)
+        }
+        #expect(span.attributes.get("SampleRate") == .int64(10))
+        #expect(span.context[Marker.self] == "caller")
+        span.end()
+    }
+
+    @Test("A dropped event's database spans start under an unsampled parent")
+    func droppedLosesParent() async throws {
+        var caller = ServiceContext.topLevel
+        caller[Marker.self] = "caller"
+        let context = caller
+        let tracer = WorldDatabaseTracer(base: InMemoryTracer())
+        let sample = DatabaseSpanSample(rate: 10, kept: false)
+        let span = await sample.run {
+            #expect(WorldDatabaseTracing.isScoped)
+            return tracer.startSpan(
+                "MongoKitten.Insert<creature_world.world_events>", context: context)
+        }
+        #expect(span.attributes.get("SampleRate") == nil)
+        #expect(span.context[Marker.self] == nil)
+        span.end()
+    }
+
+    @Test("Spans outside an event's database calls are untouched")
+    func outsideUntouched() {
+        let tracer = WorldDatabaseTracer(base: InMemoryTracer())
+        #expect(!WorldDatabaseTracing.isScoped)
+        let span = tracer.startSpan("world.event.process", context: .topLevel)
+        #expect(span.attributes.get("SampleRate") == nil)
+        span.end()
+    }
+
+    @Test("A rate of one keeps every event; ten keeps about one in ten")
+    func drawRate() {
+        #expect((0..<100).allSatisfy { _ in DatabaseSpanSample.draw(oneIn: 1).kept })
+        #expect(DatabaseSpanSample.draw(oneIn: 0).rate == 1)
+        let kept = (0..<10_000).filter { _ in DatabaseSpanSample.draw(oneIn: 10).kept }.count
+        // Binomial mean 1,000, standard deviation 30: these bounds are 16 deviations out.
+        #expect((500...1_500).contains(kept))
     }
 }
