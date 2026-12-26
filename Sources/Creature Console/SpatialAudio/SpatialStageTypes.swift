@@ -36,6 +36,8 @@
         case waitingForAudio
         case playing
         case paused
+        /// The relay went away mid-session and is being retried.
+        case reconnecting
         case failed(String)
 
         var label: String {
@@ -50,6 +52,8 @@
                 "Playing"
             case .paused:
                 "Paused"
+            case .reconnecting:
+                "Reconnecting to the relay"
             case .failed(let message):
                 message
             }
@@ -60,6 +64,8 @@
         case waiting
         case rtcp
         case arrivalFallback
+        /// Deliberately behind the birds, with a cushion for a remote connection.
+        case cushioned
     }
 
     struct SpatialChannelDiagnostics: Equatable, Identifiable, Sendable {

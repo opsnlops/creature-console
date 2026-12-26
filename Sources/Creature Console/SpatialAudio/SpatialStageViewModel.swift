@@ -34,6 +34,25 @@
                 )
             }
         }
+        var outputMode =
+            UserDefaults.standard.string(forKey: SpatialOutputMode.defaultsKey)
+            .flatMap(SpatialOutputMode.init) ?? .spatial
+        {
+            didSet {
+                UserDefaults.standard.set(
+                    outputMode.rawValue, forKey: SpatialOutputMode.defaultsKey)
+                renderer?.setOutputMode(outputMode)
+            }
+        }
+        var connection =
+            UserDefaults.standard.string(forKey: SpatialListeningConnection.defaultsKey)
+            .flatMap(SpatialListeningConnection.init) ?? .home
+        {
+            didSet {
+                UserDefaults.standard.set(
+                    connection.rawValue, forKey: SpatialListeningConnection.defaultsKey)
+            }
+        }
         var selectedAnimationID: String?
         var isLooping = false {
             didSet {
@@ -87,7 +106,7 @@
             switch playbackState {
             case .stopped, .failed:
                 false
-            case .starting, .waitingForAudio, .playing, .paused:
+            case .starting, .waitingForAudio, .playing, .paused, .reconnecting:
                 true
             }
         }
@@ -200,7 +219,8 @@
             do {
                 let renderer = try SpatialAudioRenderer(
                     channels: channels,
-                    headTrackingEnabled: headTrackingEnabled
+                    headTrackingEnabled: headTrackingEnabled,
+                    outputMode: outputMode
                 )
                 renderer.update(stage: stage)
 
@@ -232,6 +252,7 @@
                         monitoringDelayMilliseconds: stage.audio.monitoringDelayMilliseconds,
                         commonPlayoutDelayMilliseconds: stage.audio
                             .commonPlayoutDelayMilliseconds,
+                        connection: inputMode == .liveRelay ? connection : .home,
                         onDiagnostics: diagnosticsHandler(for: token)
                     )
                     try source.start(transport: transport)

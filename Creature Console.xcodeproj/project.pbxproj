@@ -267,6 +267,7 @@
 		9DE68FE4120C11C5EC98D74C /* LiveControlPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1472AC15EED0E3FF7D3FD43 /* LiveControlPanel.swift */; };
 		A0D100000000000000000001 /* YbridOpus in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = A0D100000000000000000004 /* YbridOpus */; };
 		A0D100000000000000000006 /* SpatialPCMQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D100000000000000000005 /* SpatialPCMQueueTests.swift */; };
+		A0D10000000000000000F122 /* RemoteListeningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F121 /* RemoteListeningTests.swift */; };
 		A0D10000000000000000F002 /* ExportableAudioFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F001 /* ExportableAudioFileTests.swift */; };
 		A0D10000000000000000F102 /* StageMetalSurfaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F101 /* StageMetalSurfaceTests.swift */; };
 		A0D10000000000000000F112 /* StageReplayAudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10000000000000000F111 /* StageReplayAudioTests.swift */; };
@@ -633,6 +634,7 @@
 		8DFE236913DA409FB1992756 /* DebugSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSettings.swift; sourceTree = "<group>"; };
 		9B114574B9AE13711DA368FE /* StoryboardPerformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardPerformView.swift; path = "Sources/Creature Console/View/Storyboard/StoryboardPerformView.swift"; sourceTree = SOURCE_ROOT; };
 		A0D100000000000000000005 /* SpatialPCMQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialPCMQueueTests.swift; sourceTree = "<group>"; };
+		A0D10000000000000000F121 /* RemoteListeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteListeningTests.swift; sourceTree = "<group>"; };
 		A0D10000000000000000F001 /* ExportableAudioFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportableAudioFileTests.swift; sourceTree = "<group>"; };
 		A0D10000000000000000F101 /* StageMetalSurfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageMetalSurfaceTests.swift; sourceTree = "<group>"; };
 		A0D10000000000000000F111 /* StageReplayAudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageReplayAudioTests.swift; sourceTree = "<group>"; };
@@ -1208,6 +1210,7 @@
 			isa = PBXGroup;
 			children = (
 				A0D100000000000000000005 /* SpatialPCMQueueTests.swift */,
+				A0D10000000000000000F121 /* RemoteListeningTests.swift */,
 				A0D10000000000000000F001 /* ExportableAudioFileTests.swift */,
 				A0D10000000000000000F101 /* StageMetalSurfaceTests.swift */,
 				A0D10000000000000000F111 /* StageReplayAudioTests.swift */,
@@ -2620,6 +2623,7 @@
 			isa = PBXSourcesBuildPhase;
 			files = (
 				A0D100000000000000000006 /* SpatialPCMQueueTests.swift in Sources */,
+				A0D10000000000000000F122 /* RemoteListeningTests.swift in Sources */,
 				A0D10000000000000000F002 /* ExportableAudioFileTests.swift in Sources */,
 				A0D10000000000000000F102 /* StageMetalSurfaceTests.swift in Sources */,
 				A0D10000000000000000F112 /* StageReplayAudioTests.swift in Sources */,
@@ -3000,7 +3004,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.64.0;
+				MARKETING_VERSION = 2.65.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-Console";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
@@ -3055,7 +3059,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.64.0;
+				MARKETING_VERSION = 2.65.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-Console";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -3142,7 +3146,7 @@
 					"@executable_path/Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 2.59.0;
+				MARKETING_VERSION = 2.60.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-TV";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
@@ -3177,7 +3181,7 @@
 					"@executable_path/Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 2.59.0;
+				MARKETING_VERSION = 2.60.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.opsnlops.Creature-TV";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;

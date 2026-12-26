@@ -2,6 +2,18 @@
     import Common
     import Foundation
     import Network
+    import OSLog
+
+    /// What live playback needs from an output, so its timing can be tested without hardware.
+    protocol SpatialLiveAudioRendering: SpatialSimulationAudioRendering {
+        var renderQuantumFrames: Int { get }
+        var outputUnderruns: UInt64 { get }
+        var isOutputRunning: Bool { get }
+        func observeOutputChanges(_ handler: @escaping @Sendable () -> Void)
+        func recoverOutput() throws
+    }
+
+    extension SpatialAudioRenderer: SpatialLiveAudioRendering {}
 
     enum SpatialLiveBufferPolicy {
         static func targetQueuedFrames(
@@ -73,13 +85,16 @@
 
     final class SpatialLiveAudioSource: @unchecked Sendable {
         private final class StreamState {
-            var jitterBuffer = RTPAudioJitterBuffer()
+            var jitterBuffer: RTPAudioJitterBuffer
+            private let capacity: Int
             let decoder: SpatialOpusDecoder
             var diagnostics: SpatialChannelDiagnostics
             var senderReports = RTCPReportCache()
             var packetArrivalTimes: [UInt32: ContinuousClock.Instant] = [:]
 
-            init(channel: Int) throws {
+            init(channel: Int, capacity: Int) throws {
+                self.capacity = capacity
+                jitterBuffer = RTPAudioJitterBuffer(capacity: capacity)
                 decoder = try SpatialOpusDecoder()
                 diagnostics = SpatialChannelDiagnostics(channel: channel)
             }
@@ -94,7 +109,7 @@
                 at instant: ContinuousClock.Instant
             ) {
                 packetArrivalTimes[timestamp] = packetArrivalTimes[timestamp] ?? instant
-                if packetArrivalTimes.count > 64 {
+                if packetArrivalTimes.count > capacity {
                     let oldest = packetArrivalTimes.min { first, second in
                         first.value < second.value
                     }?.key
@@ -115,7 +130,8 @@
             label: "io.opsnlops.CreatureConsole.SpatialLiveAudioSource",
             qos: .userInteractive
         )
-        private let renderer: SpatialAudioRenderer
+        private let renderer: any SpatialLiveAudioRendering
+        private let connection: SpatialListeningConnection
         #if os(macOS)
             private let multicastReceiver = SpatialMulticastReceiver()
         #endif
@@ -132,15 +148,25 @@
         private var diagnostics = SpatialStageDiagnostics()
         private var lastDiagnosticsDate = Date.distantPast
         private var isRunning = false
+        private var isReconnecting = false
+        private var outputWasStopped = false
+        private var generations = SpatialPlaybackGenerations()
+        private let logger = Logger(
+            subsystem: "io.opsnlops.CreatureConsole", category: "SpatialLiveAudioSource")
+
+        /// A cushion means this listener is somewhere else: smooth playback beats lockstep.
+        private var isCushioned: Bool { connection.cushionFrames > 0 }
 
         init(
-            renderer: SpatialAudioRenderer,
+            renderer: any SpatialLiveAudioRendering,
             channels: Set<Int>,
             monitoringDelayMilliseconds: Int,
             commonPlayoutDelayMilliseconds: Int,
+            connection: SpatialListeningConnection = .home,
             onDiagnostics: @escaping @Sendable (SpatialStageDiagnostics) -> Void
         ) throws {
             self.renderer = renderer
+            self.connection = connection
             self.activeChannels = channels.filter { (1...16).contains($0) }
             self.monitoringDelayFrames =
                 Int(RTPAudioConstants.sampleRate) * max(monitoringDelayMilliseconds, 10) / 1_000
@@ -150,7 +176,8 @@
             self.onDiagnostics = onDiagnostics
 
             for channel in activeChannels.union([17]) {
-                streams[channel] = try StreamState(channel: channel)
+                streams[channel] = try StreamState(
+                    channel: channel, capacity: connection.jitterBufferCapacity)
             }
             diagnostics.channels = streams.values.map(\.diagnostics).sorted {
                 $0.channel < $1.channel
@@ -158,6 +185,15 @@
         }
 
         func start(transport: SpatialLiveTransport) throws {
+            begin()
+            try connect(transport)
+        }
+
+        /// Starts the playout clock. Separate from connecting so tests can supply the packets.
+        func begin() {
+            renderer.observeOutputChanges { [weak self] in
+                self?.recoverOutput()
+            }
             queue.sync {
                 stopLocked(finalState: .stopped)
                 diagnostics = SpatialStageDiagnostics(state: .starting)
@@ -166,6 +202,9 @@
                 nextTimestamp = nil
                 generationTiming = .waiting
                 initialRTCPPlan = nil
+                generations = SpatialPlaybackGenerations()
+                isReconnecting = false
+                outputWasStopped = false
                 isRunning = true
                 publishDiagnostics(force: true)
 
@@ -181,14 +220,36 @@
                 timer.resume()
                 self.timer = timer
             }
+        }
 
-            let onPacket: @Sendable (SpatialReceivedPacket) -> Void = { [weak self] packet in
-                guard let self else {
+        func ingest(_ packet: SpatialReceivedPacket) {
+            queue.async { [weak self] in
+                self?.receive(packet)
+            }
+        }
+
+        /// Restart output that the system stopped, after a route change or an interruption.
+        /// `fillRenderer` notices that it is back and picks the stream up from there.
+        func recoverOutput() {
+            queue.async { [weak self] in
+                guard let self, isRunning else {
                     return
                 }
-                queue.async { [weak self] in
-                    self?.receive(packet)
+                do {
+                    try renderer.recoverOutput()
+                } catch {
+                    // Expected while a call holds the audio session; the system tells us when
+                    // it is over. Until then the session reads as paused.
+                    logger.warning(
+                        "Audio output did not restart: \(error.localizedDescription, privacy: .public)"
+                    )
                 }
+            }
+        }
+
+        private func connect(_ transport: SpatialLiveTransport) throws {
+            let onPacket: @Sendable (SpatialReceivedPacket) -> Void = { [weak self] packet in
+                self?.ingest(packet)
             }
             let onError: @Sendable (String) -> Void = { [weak self] message in
                 guard let self else {
@@ -216,6 +277,9 @@
                         port: port,
                         channels: activeChannels,
                         onPacket: onPacket,
+                        onLinkChange: { [weak self] isConnected in
+                            self?.linkChanged(isConnected: isConnected)
+                        },
                         onError: onError
                     )
                 }
@@ -269,22 +333,16 @@
                     return
                 }
 
-                let insertResult = stream.jitterBuffer.insert(packet)
-                if insertResult == .newSynchronizationSource {
-                    do {
-                        try stream.resetForNewSource()
-                    } catch {
-                        fail("Unable to reset the Opus decoder: \(error.localizedDescription)")
-                        return
-                    }
-                    if received.channel == 17, !restartTimeline() {
-                        return
-                    }
+                stream.diagnostics.packetsReceived += 1
+                stream.diagnostics.lastPacketDate = Date()
+                guard !outputWasStopped else {
+                    // Nobody can hear this, and a long call would otherwise hoard all of it.
+                    return
                 }
-                if insertResult == .inserted || insertResult == .newSynchronizationSource {
-                    stream.recordArrival(for: packet.timestamp, at: .now)
-                    stream.diagnostics.packetsReceived += 1
-                    stream.diagnostics.lastPacketDate = Date()
+                let held = SpatialPlaybackGenerations.HeldPacket(
+                    channel: received.channel, packet: packet, arrival: .now)
+                if !isCushioned || generations.admit(held) {
+                    insert(held)
                 }
                 updateRTCPValidity(at: .now)
 
@@ -298,12 +356,69 @@
             }
         }
 
+        private func insert(_ held: SpatialPlaybackGenerations.HeldPacket) {
+            guard isRunning, let stream = streams[held.channel] else {
+                return
+            }
+            let result = stream.jitterBuffer.insert(held.packet)
+            if result == .newSynchronizationSource {
+                do {
+                    try stream.resetForNewSource()
+                } catch {
+                    fail("Unable to reset the Opus decoder: \(error.localizedDescription)")
+                    return
+                }
+                if held.channel == RTPAudioConstants.backgroundMusicChannel, !restartTimeline() {
+                    return
+                }
+            }
+            if result == .inserted || result == .newSynchronizationSource {
+                stream.recordArrival(for: held.packet.timestamp, at: held.arrival)
+            }
+        }
+
+        private func playNextGeneration() {
+            for held in generations.advance() {
+                insert(held)
+            }
+        }
+
+        private func linkChanged(isConnected: Bool) {
+            queue.async { [weak self] in
+                guard let self, isRunning else {
+                    return
+                }
+                isReconnecting = !isConnected
+                // Audio already received keeps playing either way.
+                setPlaybackState(nextTimestamp == nil ? .waitingForAudio : .playing)
+                publishDiagnostics(force: true)
+            }
+        }
+
+        private func setPlaybackState(_ state: SpatialStageConnectionState) {
+            diagnostics.state = isReconnecting ? .reconnecting : state
+        }
+
+        /// Playback is too far behind, or was stopped: drop the backlog and start again near the
+        /// newest audio, keeping the cushion.
+        private func skipToLive(background: StreamState) {
+            if let newest = background.jitterBuffer.newestTimestamp {
+                let keep = max(
+                    connection.cushionFrames, Int(RTPAudioConstants.framesPerPacket))
+                let resumeAt = newest &- UInt32(keep)
+                for stream in streams.values {
+                    stream.jitterBuffer.discard(before: resumeAt)
+                }
+            }
+            restartTimeline()
+        }
+
         @discardableResult
         private func restartTimeline() -> Bool {
             nextTimestamp = nil
             generationTiming = .waiting
             initialRTCPPlan = nil
-            diagnostics.state = .waitingForAudio
+            setPlaybackState(.waitingForAudio)
             diagnostics.liveTimingMode = .waiting
             diagnostics.rtcpStartLatenessMilliseconds = nil
             diagnostics.rtcpPlayoutDelayMilliseconds = nil
@@ -339,11 +454,44 @@
                 return
             }
 
+            guard renderer.isOutputRunning else {
+                outputWasStopped = true
+                diagnostics.state = .paused
+                publishDiagnostics()
+                return
+            }
+            if outputWasStopped {
+                outputWasStopped = false
+                skipToLive(background: background)
+            }
+
+            if isCushioned {
+                // The cushion ran dry, or this playback ended. Build it up again either way:
+                // carrying on would race the creature lanes still arriving behind the music.
+                if nextTimestamp != nil, renderer.queuedFrames == 0 {
+                    nextTimestamp = nil
+                    generationTiming = .waiting
+                    setPlaybackState(.waitingForAudio)
+                }
+                let isFinished = nextTimestamp == nil && background.jitterBuffer.packetCount < 2
+                if generations.hasPending, isFinished || generations.isOverfull {
+                    playNextGeneration()
+                }
+            }
+
             if nextTimestamp == nil {
                 startTimelineIfReady(background: background, now: .now)
             }
 
             guard var timestamp = nextTimestamp else {
+                publishDiagnostics()
+                return
+            }
+
+            if let newest = background.jitterBuffer.newestTimestamp,
+                Int(Int32(bitPattern: newest &- timestamp)) > connection.maximumLagFrames
+            {
+                skipToLive(background: background)
                 publishDiagnostics()
                 return
             }
@@ -486,7 +634,8 @@
                 }
                 let fallbackEnqueueDeadline = arrival.advanced(
                     by: .seconds(
-                        Double(monitoringDelayFrames) / Double(RTPAudioConstants.sampleRate)
+                        Double(monitoringDelayFrames + connection.cushionFrames)
+                            / Double(RTPAudioConstants.sampleRate)
                     )
                 )
                 let leadFrames = SpatialRTCPPreroll.frameCount(
@@ -502,7 +651,7 @@
             }
 
             nextTimestamp = timestamp
-            diagnostics.state = .playing
+            setPlaybackState(.playing)
         }
 
         private func chooseTimingMode(
@@ -510,6 +659,11 @@
             arrival: ContinuousClock.Instant,
             now: ContinuousClock.Instant
         ) {
+            if isCushioned {
+                generationTiming = .arrivalFallback
+                diagnostics.liveTimingMode = .cushioned
+                return
+            }
             if let backgroundReport = compatibleBackgroundReport(at: now) {
                 let outputLatency = renderer.outputPresentationLatency
                 let effectivePlayoutDelay = SpatialRTCPDelayPolicy.effectivePlayoutDelay(

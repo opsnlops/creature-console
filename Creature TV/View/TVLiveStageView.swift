@@ -23,6 +23,10 @@ struct TVLiveStageView: View {
     // mix provides. Shared with the Spatial Audition screen.
     @AppStorage("monitorBoostDB") private var monitorBoostDB: Double = 0
 
+    @AppStorage(SpatialOutputMode.defaultsKey) private var outputMode = SpatialOutputMode.spatial
+    @AppStorage(SpatialListeningConnection.defaultsKey) private var connection =
+        SpatialListeningConnection.home
+
     @State private var monitor = RelaySpatialStageMonitor()
     @State private var selectedStageID: StageIdentifier?
     @State private var errorMessage: String?
@@ -55,8 +59,16 @@ struct TVLiveStageView: View {
                     }
 
                     Section("Output") {
+                        SpatialListeningPickers(
+                            outputMode: $outputMode,
+                            connection: $connection,
+                            isListening: monitor.isRunning
+                        )
+                        .onChange(of: outputMode) { _, newValue in
+                            monitor.setOutputMode(newValue)
+                        }
                         Toggle("Head Tracking", isOn: $headTrackingEnabled)
-                            .disabled(monitor.isRunning)
+                            .disabled(monitor.isRunning || outputMode == .mono)
                         TVOutputBoostPicker()
                             .onChange(of: monitorBoostDB) { _, newValue in
                                 monitor.setBoost(decibels: Float(newValue))
@@ -129,6 +141,8 @@ struct TVLiveStageView: View {
                 host: relayHost.trimmingCharacters(in: .whitespaces),
                 port: relayPort,
                 headTrackingEnabled: headTrackingEnabled,
+                outputMode: outputMode,
+                connection: connection,
                 monitorBoostDecibels: Float(monitorBoostDB)
             )
         } catch {
