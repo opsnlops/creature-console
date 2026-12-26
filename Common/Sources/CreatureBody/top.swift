@@ -90,5 +90,5 @@ struct CreatureBody: AsyncParsableCommand {
 }
 
 enum CreatureBodyBuildInfo {
-    static let version = "0.2.8"
+    static let version = "0.2.9"
 }

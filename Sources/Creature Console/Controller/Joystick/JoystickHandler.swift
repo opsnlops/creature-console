@@ -40,6 +40,8 @@ func registerJoystickHandlers() async {
         }
     }
 
+    // Include a controller that was already paired when the app launched.
+    await JoystickManager.shared.refreshSixAxisController()
     GCController.startWirelessControllerDiscovery(completionHandler: {
         logger.info("Finished wireless controller discovery")
     }

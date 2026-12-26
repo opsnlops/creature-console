@@ -1,6 +1,7 @@
 import Foundation
 import InMemoryTracing
 import Instrumentation
+import Observability
 import TestTracing
 import Testing
 import Tracing
@@ -148,6 +149,7 @@ struct WorldTests {
             eventStore: store, factStore: store, reducers: [HouseReducer()],
             clock: FixedWorldClock(now: Self.receivedAt))
         var iterator = try await world.subscribe().makeAsyncIterator()
+        await store.watchScopes()
         let arrived = try WorldEventEnvelope(
             eventID: EventID(validating: "00000000-0000-0000-0000-000000000030"),
             type: HouseEvents.personArrived,
@@ -156,6 +158,8 @@ struct WorldTests {
             subjectIDs: [april], epistemic: EpistemicState(type: .observed, confidence: 1),
             payload: [:])
         _ = try await world.accept(arrived)
+        // The retraction's lookup and every write ran inside the event's span sample (#347).
+        #expect(await store.unscopedCalls.isEmpty)
 
         let delta = try #require(await iterator.next())
         let changed = Dictionary(
@@ -306,8 +310,11 @@ struct WorldTests {
             sourceEventID: "same-source-event"
         )
 
+        await store.watchScopes()
         let accepted = try await world.accept(first)
         let duplicate = try await world.accept(duplicateSource)
+        // Including the duplicate's processing-marker check (#347).
+        #expect(await store.unscopedCalls.isEmpty)
 
         #expect(accepted.disposition == .accepted)
         #expect(duplicate.disposition == .duplicateSourceEvent)
@@ -787,6 +794,8 @@ private actor TestWorldStore: WorldEventStore, WorldFactStore {
     private var firstAppendReleased = false
     private var markAttempts = 0
     private var nextSequence: Int64 = 1
+    private var watchingScopes = false
+    private var unscoped: [String] = []
 
     init(
         blockFirstAppend: Bool = false,
@@ -804,8 +813,17 @@ private actor TestWorldStore: WorldEventStore, WorldFactStore {
     func fact(_ factID: FactID) -> Fact? { factsByID[factID] }
     var factSaveAttemptIDs: [FactID] { factSaveAttempts }
     var processedEventIDsSnapshot: Set<EventID> { processedEventIDs }
+    /// The store calls made, since `watchScopes()`, outside a database span sample (#347).
+    var unscopedCalls: [String] { unscoped }
+
+    func watchScopes() { watchingScopes = true }
+
+    private func note(_ call: String) {
+        if watchingScopes, !WorldDatabaseTracing.isScoped { unscoped.append(call) }
+    }
 
     func append(_ event: WorldEventEnvelope, receivedAt: Date) async throws -> EventAppendResult {
+        note("append")
         appendAttempts.append(event.eventID)
         if blockFirstAppend, appendAttempts.count == 1 {
             while !firstAppendReleased {
@@ -834,6 +852,7 @@ private actor TestWorldStore: WorldEventStore, WorldFactStore {
     }
 
     func save(_ fact: Fact) async throws {
+        note("save")
         if failFirstFactSave {
             failFirstFactSave = false
             throw TestWorldStoreError.factSaveFailed
@@ -846,6 +865,7 @@ private actor TestWorldStore: WorldEventStore, WorldFactStore {
     }
 
     func supersede(by fact: Fact) {
+        note("supersede")
         for (id, existing) in factsByID
         where existing.subjectID == fact.subjectID && existing.predicate == fact.predicate
             && id != fact.factID && existing.supersededBy == nil
@@ -856,14 +876,16 @@ private actor TestWorldStore: WorldEventStore, WorldFactStore {
     }
 
     func currentFacts(subjectID: EntityID?, at now: Date) -> [Fact] {
-        factInsertionOrder.compactMap { factsByID[$0] }.filter {
+        note("currentFacts")
+        return factInsertionOrder.compactMap { factsByID[$0] }.filter {
             (subjectID == nil || $0.subjectID == subjectID) && $0.supersededBy == nil
                 && ($0.validTo.map { $0 > now } ?? true)
         }
     }
 
     func isProcessed(eventID: EventID) -> Bool {
-        processedEventIDs.contains(eventID)
+        note("isProcessed")
+        return processedEventIDs.contains(eventID)
     }
 
     /// As the TTL on `event_processing` does, or a crash before the marker was written.
@@ -872,6 +894,7 @@ private actor TestWorldStore: WorldEventStore, WorldFactStore {
     }
 
     func markProcessed(eventID: EventID, processedAt: Date) throws {
+        note("markProcessed")
         markAttempts += 1
         if markAttempts == failMarkAttempt {
             throw TestWorldStoreError.markProcessedFailed
