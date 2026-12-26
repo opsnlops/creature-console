@@ -1,4 +1,5 @@
 #if os(iOS) || os(tvOS)
+    import AVFAudio
     import Common
     import Foundation
     import Observation
@@ -16,6 +17,7 @@
         @ObservationIgnored private var liveSource: SpatialLiveAudioSource?
         @ObservationIgnored private var simulationSource: SpatialSimulationAudioSource?
         @ObservationIgnored private var startToken = UUID()
+        @ObservationIgnored private var sessionEvents: Task<Void, Never>?
 
         enum MonitorError: LocalizedError {
             case noAudioLanes
@@ -39,6 +41,8 @@
             host: String,
             port: Int,
             headTrackingEnabled: Bool = false,
+            outputMode: SpatialOutputMode = .spatial,
+            connection: SpatialListeningConnection = .home,
             monitorBoostDecibels: Float = 0
         ) throws {
             stop()
@@ -63,7 +67,8 @@
 
             let renderer = try SpatialAudioRenderer(
                 channels: channels,
-                headTrackingEnabled: headTrackingEnabled
+                headTrackingEnabled: headTrackingEnabled,
+                outputMode: outputMode
             )
             renderer.update(stage: stage)
             renderer.setMonitorBoost(decibels: monitorBoostDecibels)
@@ -72,6 +77,7 @@
                 channels: channels,
                 monitoringDelayMilliseconds: stage.audio.monitoringDelayMilliseconds,
                 commonPlayoutDelayMilliseconds: stage.audio.commonPlayoutDelayMilliseconds,
+                connection: connection,
                 onDiagnostics: { [weak self] diagnostics in
                     Task { @MainActor [weak self] in
                         guard self?.startToken == token else { return }
@@ -83,12 +89,14 @@
             self.renderer = renderer
             liveSource = source
             isRunning = true
+            followAudioSession()
         }
 
         func startSimulation(
             stage: Stage,
             soundFile: String,
             headTrackingEnabled: Bool = false,
+            outputMode: SpatialOutputMode = .spatial,
             looping: Bool = false
         ) async throws {
             stop()
@@ -108,7 +116,8 @@
 
                 let renderer = try SpatialAudioRenderer(
                     channels: channels,
-                    headTrackingEnabled: headTrackingEnabled
+                    headTrackingEnabled: headTrackingEnabled,
+                    outputMode: outputMode
                 )
                 renderer.update(stage: stage)
                 let source = try SpatialSimulationAudioSource(
@@ -151,12 +160,18 @@
             simulationSource?.seek(to: time)
         }
 
+        func setOutputMode(_ mode: SpatialOutputMode) {
+            renderer?.setOutputMode(mode)
+        }
+
         func setBoost(decibels: Float) {
             renderer?.setMonitorBoost(decibels: decibels)
         }
 
         func stop() {
             startToken = UUID()
+            sessionEvents?.cancel()
+            sessionEvents = nil
             liveSource?.stop()
             simulationSource?.stop()
             liveSource = nil
@@ -165,6 +180,67 @@
             isRunning = false
             diagnostics = SpatialStageDiagnostics()
         }
+
+        /// Live listening outlasts a phone call, but not the headphones: carrying on through the
+        /// phone's speaker would surprise everyone nearby.
+        private func followAudioSession() {
+            sessionEvents = Task { [weak self] in
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask { await self?.resumeAfterInterruptions() }
+                    #if os(iOS)
+                        group.addTask { await self?.stopWhenHeadphonesDisconnect() }
+                    #endif
+                }
+            }
+        }
+
+        private nonisolated func resumeAfterInterruptions() async {
+            // The iOS 27 replacement for this notification needs a newer deployment target.
+            let canResume = NotificationCenter.default.notifications(
+                named: AVAudioSession.interruptionNotification
+            ).map { notification -> Bool in
+                let info = notification.userInfo
+                let type = info?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let options = info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                return type == AVAudioSession.InterruptionType.ended.rawValue
+                    && AVAudioSession.InterruptionOptions(rawValue: options)
+                        .contains(.shouldResume)
+            }
+            for await shouldResume in canResume where shouldResume {
+                await resumeOutput()
+            }
+        }
+
+        private func resumeOutput() {
+            do {
+                try SpatialAudioSession.configureForPlayback()
+                liveSource?.recoverOutput()
+            } catch {
+                let message = ServerError.detailedMessage(from: error)
+                stop()
+                diagnostics.state = .failed(message)
+            }
+        }
+
+        #if os(iOS)
+            private nonisolated func stopWhenHeadphonesDisconnect() async {
+                let lostPrivateOutput = NotificationCenter.default.notifications(
+                    named: AVAudioSession.routeChangeNotification
+                ).map { notification -> Bool in
+                    let info = notification.userInfo
+                    let reason = info?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                    let previous =
+                        info?[AVAudioSessionRouteChangePreviousRouteKey]
+                        as? AVAudioSessionRouteDescription
+                    return reason
+                        == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+                        && previous?.outputs.first?.portType != .builtInSpeaker
+                }
+                for await isLost in lostPrivateOutput where isLost {
+                    await stop()
+                }
+            }
+        #endif
 
         private func audioChannels(for stage: Stage) throws -> Set<Int> {
             let channels = Set(stage.placements.map(\.audioChannel)).filter {

@@ -13,12 +13,18 @@
         )
         private var connection: NWConnection?
         private var parser = RTPRemoteStream.Parser()
+        private var reconnectTimer: DispatchSourceTimer?
+        private var hasConnected = false
+        private var failedAttempts = 0
 
+        /// The first connection fails fast through `onError`, since that usually means a wrong
+        /// address. After that a lost relay is retried until `stop()`, reported by `onLinkChange`.
         func start(
             host: String,
             port: UInt16,
             channels: Set<Int>,
             onPacket: @escaping @Sendable (SpatialReceivedPacket) -> Void,
+            onLinkChange: @escaping @Sendable (Bool) -> Void,
             onError: @escaping @Sendable (String) -> Void
         ) {
             stop()
@@ -27,31 +33,104 @@
                 onError("Invalid relay port \(port).")
                 return
             }
-            let connection = NWConnection(
-                host: NWEndpoint.Host(host), port: endpointPort, using: .tcp)
-            connection.stateUpdateHandler = { [weak self] state in
+            let session = Session(
+                endpoint: .hostPort(host: NWEndpoint.Host(host), port: endpointPort),
+                channels: channels,
+                onPacket: onPacket,
+                onLinkChange: onLinkChange,
+                onError: onError
+            )
+            queue.sync { connect(session) }
+        }
+
+        func stop() {
+            queue.sync {
+                reconnectTimer?.cancel()
+                reconnectTimer = nil
+                connection?.cancel()
+                connection = nil
+                hasConnected = false
+                failedAttempts = 0
+            }
+        }
+
+        static func reconnectDelay(afterFailures failures: Int) -> TimeInterval {
+            min(0.5 * pow(2, Double(max(failures, 0))), 5)
+        }
+
+        private struct Session: Sendable {
+            let endpoint: NWEndpoint
+            let channels: Set<Int>
+            let onPacket: @Sendable (SpatialReceivedPacket) -> Void
+            let onLinkChange: @Sendable (Bool) -> Void
+            let onError: @Sendable (String) -> Void
+        }
+
+        private static var parameters: NWParameters {
+            // The relay only talks while the birds do, so silence is normal and only keepalive
+            // can tell it from a VPN tunnel that has gone away.
+            let tcp = NWProtocolTCP.Options()
+            tcp.enableKeepalive = true
+            tcp.keepaliveIdle = 5
+            tcp.keepaliveInterval = 2
+            tcp.keepaliveCount = 3
+            tcp.connectionTimeout = 10
+            tcp.noDelay = true
+            return NWParameters(tls: nil, tcp: tcp)
+        }
+
+        private func connect(_ session: Session) {
+            parser = RTPRemoteStream.Parser()
+            let connection = NWConnection(to: session.endpoint, using: Self.parameters)
+            self.connection = connection
+            connection.stateUpdateHandler = { [weak self, weak connection] state in
+                guard let self, let connection, self.connection === connection else {
+                    return
+                }
                 switch state {
                 case .ready:
-                    self?.sendHello(channels: channels, over: connection, onError: onError)
-                    self?.receiveLoop(on: connection, onPacket: onPacket, onError: onError)
+                    hasConnected = true
+                    session.onLinkChange(true)
+                    sendHello(
+                        channels: session.channels, over: connection, onError: session.onError)
+                    receiveLoop(on: connection, session: session)
                 case .failed(let error):
-                    onError("Relay connection failed: \(error.localizedDescription)")
+                    lost(
+                        connection, session: session,
+                        reason: "Relay connection failed: \(error.localizedDescription)")
                 case .waiting(let error):
-                    onError("Relay unreachable: \(error.localizedDescription)")
+                    lost(
+                        connection, session: session,
+                        reason: "Relay unreachable: \(error.localizedDescription)")
                 default:
                     break
                 }
             }
             connection.start(queue: queue)
-            self.connection = connection
         }
 
-        func stop() {
-            queue.sync {
-                connection?.cancel()
-                connection = nil
-                parser = RTPRemoteStream.Parser()
+        private func lost(_ connection: NWConnection, session: Session, reason: String) {
+            guard self.connection === connection else {
+                return
             }
+            connection.cancel()
+            self.connection = nil
+            guard hasConnected else {
+                session.onError(reason)
+                return
+            }
+
+            session.onLinkChange(false)
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(
+                deadline: .now() + Self.reconnectDelay(afterFailures: failedAttempts))
+            timer.setEventHandler { [weak self] in
+                self?.reconnectTimer = nil
+                self?.connect(session)
+            }
+            failedAttempts += 1
+            reconnectTimer = timer
+            timer.resume()
         }
 
         private func sendHello(
@@ -73,18 +152,15 @@
             }
         }
 
-        private func receiveLoop(
-            on connection: NWConnection,
-            onPacket: @escaping @Sendable (SpatialReceivedPacket) -> Void,
-            onError: @escaping @Sendable (String) -> Void
-        ) {
+        private func receiveLoop(on connection: NWConnection, session: Session) {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) {
-                [weak self] data, _, isComplete, error in
-                guard let self else { return }
+                [weak self, weak connection] data, _, isComplete, error in
+                guard let self, let connection, self.connection === connection else { return }
 
                 if let data, !data.isEmpty {
+                    failedAttempts = 0
                     let intact = self.parser.append(data) { frame in
-                        onPacket(
+                        session.onPacket(
                             SpatialReceivedPacket(
                                 channel: frame.channel,
                                 kind: frame.kind == .rtp ? .rtp : .rtcp,
@@ -92,18 +168,19 @@
                             ))
                     }
                     guard intact else {
-                        onError("Relay stream corrupted — disconnecting.")
-                        connection.cancel()
+                        lost(connection, session: session, reason: "Relay stream corrupted.")
                         return
                     }
                 }
 
                 if let error {
-                    onError("Relay receive failed: \(error.localizedDescription)")
+                    lost(
+                        connection, session: session,
+                        reason: "Relay receive failed: \(error.localizedDescription)")
                 } else if isComplete {
-                    onError("Relay closed the connection.")
+                    lost(connection, session: session, reason: "Relay closed the connection.")
                 } else {
-                    self.receiveLoop(on: connection, onPacket: onPacket, onError: onError)
+                    receiveLoop(on: connection, session: session)
                 }
             }
         }

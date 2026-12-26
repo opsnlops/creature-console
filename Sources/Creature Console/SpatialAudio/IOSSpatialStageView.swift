@@ -16,6 +16,11 @@
         @AppStorage("audioRelayPort") private var relayPort = 1964
         @AppStorage("spatialHeadTrackingEnabled") private var headTrackingEnabled = true
 
+        @AppStorage(SpatialOutputMode.defaultsKey) private var outputMode = SpatialOutputMode
+            .spatial
+        @AppStorage(SpatialListeningConnection.defaultsKey) private var connection =
+            SpatialListeningConnection.home
+
         @State private var monitor = RelaySpatialStageMonitor()
         @State private var inputMode = SpatialStageInputMode.liveRelay
         @State private var selectedStageID: StageIdentifier?
@@ -156,10 +161,21 @@
                         .disabled(monitor.diagnostics.state == .starting)
                 }
 
+                SpatialListeningPickers(
+                    outputMode: $outputMode,
+                    connection: $connection,
+                    showsConnection: inputMode == .liveRelay,
+                    isListening: monitor.isRunning
+                )
+                .onChange(of: outputMode) { _, newValue in
+                    monitor.setOutputMode(newValue)
+                    refreshOutputDescription()
+                }
+
                 Toggle(isOn: $headTrackingEnabled) {
                     Label("Head Tracking", systemImage: "airpodsmax")
                 }
-                .disabled(monitor.isRunning)
+                .disabled(monitor.isRunning || outputMode == .mono)
 
                 LabeledContent("Output") {
                     Text(outputDescription)
@@ -264,7 +280,7 @@
             switch monitor.diagnostics.state {
             case .playing:
                 .green
-            case .starting, .waitingForAudio:
+            case .starting, .waitingForAudio, .reconnecting:
                 .orange
             case .paused:
                 .yellow
@@ -312,7 +328,9 @@
                     stage: selectedStage,
                     host: relayHost,
                     port: relayPort,
-                    headTrackingEnabled: headTrackingEnabled
+                    headTrackingEnabled: headTrackingEnabled,
+                    outputMode: outputMode,
+                    connection: connection
                 )
                 refreshOutputDescription()
             } catch {
@@ -327,6 +345,7 @@
                     stage: selectedStage,
                     soundFile: selectedSimulation.soundFile,
                     headTrackingEnabled: headTrackingEnabled,
+                    outputMode: outputMode,
                     looping: isLooping
                 )
                 refreshOutputDescription()
@@ -374,7 +393,9 @@
                 return
             }
             let spatialDescription: String
-            if output.isSpatialAudioEnabled, headTrackingEnabled {
+            if outputMode == .mono {
+                spatialDescription = "mono"
+            } else if output.isSpatialAudioEnabled, headTrackingEnabled {
                 spatialDescription = "Spatial Audio · head tracked"
             } else if output.isSpatialAudioEnabled {
                 spatialDescription = "Spatial Audio · fixed"

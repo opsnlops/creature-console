@@ -119,7 +119,10 @@
                     Toggle("Head Tracking", isOn: $viewModel.headTrackingEnabled)
                         .toggleStyle(.switch)
                         .fixedSize()
-                        .disabled(viewModel.isActive || viewModel.isPreparing)
+                        .disabled(
+                            viewModel.isActive || viewModel.isPreparing
+                                || viewModel.outputMode == .mono
+                        )
                         .help(
                             "Keep the stage fixed in space while you turn your head with compatible AirPods."
                         )
@@ -167,6 +170,15 @@
         /// and the two can't disagree about what's saved.
         private var inspector: some View {
             Form {
+                Section("Listening") {
+                    SpatialListeningPickers(
+                        outputMode: $viewModel.outputMode,
+                        connection: $viewModel.connection,
+                        showsConnection: viewModel.inputMode == .liveRelay,
+                        isListening: viewModel.isActive || viewModel.isPreparing
+                    )
+                }
+
                 Section("Stage") {
                     Picker("Stage", selection: stageSelection) {
                         Text("None").tag(StageIdentifier?.none)
@@ -295,7 +307,7 @@
             switch viewModel.diagnostics.state {
             case .playing:
                 .green
-            case .starting, .waitingForAudio:
+            case .starting, .waitingForAudio, .reconnecting:
                 .orange
             case .paused:
                 .yellow
@@ -387,6 +399,9 @@
                 return "RTCP synchronized"
             case .arrivalFallback:
                 return "Arrival-timed fallback"
+            case .cushioned:
+                return
+                    "\(viewModel.connection.cushionMilliseconds) ms cushion for a remote connection"
             }
         }
 

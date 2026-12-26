@@ -12,28 +12,31 @@
             let frames = Atomic<Int>(Int(RTPAudioConstants.framesPerPacket))
         }
 
+        private final class OutputChangeRelay: Sendable {
+            let handler = Mutex<(@Sendable () -> Void)?>(nil)
+        }
+
         private struct Emitter {
             let queue: SpatialPCMQueue
             let sourceNode: AVAudioSourceNode
         }
 
-        /// Per-lane and music gains, applied in the *sample* domain at enqueue time.
-        /// AVAudioMixing.volume silently clamps to 1.0 — a 150% stage gain set through node
-        /// volume just lies. Node volume is reserved for mute (instant); magnitude lives here,
-        /// where values above 1.0 are honest. Written on the main actor, read on the audio
-        /// producer's queue.
-        private struct GainState {
-            var lanes: [Int: Float] = [:]
-            var music: Float = 0.7
-        }
-
+        // Per-lane and music gains (`SpatialMixGains`) are applied in the *sample* domain at enqueue time.
+        // AVAudioMixing.volume silently clamps to 1.0 — a 150% stage gain set through node
+        // volume just lies. Node volume is reserved for mute (instant); magnitude lives here,
+        // where values above 1.0 are honest. Written on the main actor, read on the audio
+        // producer's queue.
         private let engine: AVAudioEngine
         private let environment = AVAudioEnvironmentNode()
         /// Device-level makeup gain (dB) after the mix — multichannel speaker rendering spreads
         /// energy across the layout and lands quieter than the Mac's stereo render, and living
         /// rooms want more level than the positional math alone provides.
         private let makeupEQ = AVAudioUnitEQ(numberOfBands: 0)
-        private let gainState = Mutex<GainState>(GainState())
+        /// Slows the entire mix together. The source queues still count original WAV frames.
+        private let varispeed: AVAudioUnitVarispeed?
+        private let outputChanges = OutputChangeRelay()
+        private let outputChangeObserver: any NSObjectProtocol
+        private let gainState = Mutex(SpatialMixGains())
         private let backgroundQueue = SpatialPCMQueue(capacity: queueCapacityFrames)
         private let backgroundNode: AVAudioSourceNode
         private let renderQuantumTracker: RenderQuantumTracker
@@ -42,9 +45,23 @@
 
         init(
             channels: Set<Int>, headTrackingEnabled: Bool = false, playbackRate: Float = 1,
+            outputMode: SpatialOutputMode = .spatial,
             engine: AVAudioEngine = AVAudioEngine()
         ) throws {
             self.engine = engine
+            outputChangeObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+            ) { [outputChanges] _ in
+                outputChanges.handler.withLock { $0 }?()
+            }
+            gainState.withLock { $0.outputMode = outputMode }
+            if playbackRate == 1 {
+                varispeed = nil
+            } else {
+                let speed = AVAudioUnitVarispeed()
+                speed.rate = playbackRate
+                varispeed = speed
+            }
             guard
                 let format = AVAudioFormat(
                     commonFormat: .pcmFormatFloat32,
@@ -69,17 +86,10 @@
             engine.attach(makeupEQ)
             engine.connect(backgroundNode, to: engine.mainMixerNode, format: format)
             engine.connect(environment, to: engine.mainMixerNode, format: nil)
-            engine.connect(engine.mainMixerNode, to: makeupEQ, format: nil)
-            if playbackRate == 1 {
-                engine.connect(makeupEQ, to: engine.outputNode, format: nil)
-            } else {
-                // Slow the entire mix together. The source queues still count original WAV frames.
-                let speed = AVAudioUnitVarispeed()
-                speed.rate = playbackRate
-                engine.attach(speed)
-                engine.connect(makeupEQ, to: speed, format: nil)
-                engine.connect(speed, to: engine.outputNode, format: nil)
+            if let varispeed {
+                engine.attach(varispeed)
             }
+            connectOutputChain(format: nil)
 
             environment.outputType = .auto
             // The system applies the AirPods head-pose offset on top of the stage's listener
@@ -119,7 +129,49 @@
         }
 
         deinit {
+            NotificationCenter.default.removeObserver(outputChangeObserver)
             engine.stop()
+        }
+
+        /// Everything after the mix. Rebuilt when the output hardware changes, since these
+        /// connections carry its sample rate and channel count.
+        private func connectOutputChain(format: AVAudioFormat?) {
+            engine.connect(engine.mainMixerNode, to: makeupEQ, format: format)
+            if let varispeed {
+                engine.connect(makeupEQ, to: varispeed, format: format)
+                engine.connect(varispeed, to: engine.outputNode, format: format)
+            } else {
+                engine.connect(makeupEQ, to: engine.outputNode, format: format)
+            }
+        }
+
+        var isOutputRunning: Bool {
+            engine.isRunning
+        }
+
+        /// Calls `handler` when the output hardware changes, which stops the engine. The handler
+        /// runs on an internal AVFAudio queue: hop to your own before touching the renderer.
+        func observeOutputChanges(_ handler: @escaping @Sendable () -> Void) {
+            outputChanges.handler.withLock { $0 = handler }
+        }
+
+        /// Restarts an engine that the system stopped. Does nothing if it is still running.
+        func recoverOutput() throws {
+            guard !engine.isRunning else {
+                return
+            }
+            let hardware = engine.outputNode.outputFormat(forBus: 0)
+            guard hardware.sampleRate > 0, hardware.channelCount > 0 else {
+                throw SpatialAudioRendererError.noOutput
+            }
+            connectOutputChain(format: hardware)
+            engine.prepare()
+            try engine.start()
+        }
+
+        /// Takes effect on the next audio queued, so it can change during playback.
+        func setOutputMode(_ mode: SpatialOutputMode) {
+            gainState.withLock { $0.outputMode = mode }
         }
 
         var queuedFrames: Int {
@@ -181,15 +233,27 @@
 
             // There is one producer, and the consumers only increase available capacity.
             // Once every queue passes the preflight, the batch cannot partially fail.
-            guard backgroundQueue.write(Self.applying(gain: gains.music, to: backgroundSamples))
-            else {
+            // Mono rides the music's non-positional path; the emitters are fed silence to keep
+            // every queue in step, so the two modes can swap at any packet.
+            let isMono = gains.outputMode == .mono
+            let direct =
+                isMono
+                ? SpatialMonoDownmix.mix(
+                    creatureSamples: creatureSamples.filter { emitters[$0.key] != nil },
+                    backgroundSamples: backgroundSamples,
+                    gains: gains)
+                : Self.applying(gain: gains.music, to: backgroundSamples)
+            guard backgroundQueue.write(direct) else {
                 return false
             }
             for (channel, emitter) in emitters {
-                let samples = Self.applying(
-                    gain: gains.lanes[channel] ?? 1,
-                    to: creatureSamples[channel] ?? silence
-                )
+                let samples =
+                    isMono
+                    ? silence
+                    : Self.applying(
+                        gain: gains.lanes[channel] ?? 1,
+                        to: creatureSamples[channel] ?? silence
+                    )
                 guard emitter.queue.write(samples) else {
                     assertionFailure("Spatial PCM queue capacity changed after preflight")
                     return false
@@ -212,6 +276,8 @@
                 state.lanes = Dictionary(
                     uniqueKeysWithValues: stage.placements.map { ($0.audioChannel, $0.gain) }
                 )
+                state.mutedLanes = Set(
+                    stage.placements.filter(\.isMuted).map(\.audioChannel))
             }
 
             for placement in stage.placements {
@@ -293,9 +359,15 @@
 
     enum SpatialAudioRendererError: LocalizedError {
         case cannotCreateFormat
+        case noOutput
 
         var errorDescription: String? {
-            "Unable to create the 48 kHz mono spatial audio format."
+            switch self {
+            case .cannotCreateFormat:
+                "Unable to create the 48 kHz mono spatial audio format."
+            case .noOutput:
+                "There is no audio output to play through."
+            }
         }
     }
 #endif
