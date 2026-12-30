@@ -41,10 +41,11 @@ enum StubPublishError: Error {
 }
 
 /// Creates a basic `MQTTMessageProcessor` with the given stub and filter settings.
-private func makeMQTTProcessor(
+func makeMQTTProcessor(
     stub: StubMQTTPublisher,
     hiddenTypes: Set<MQTTMessageProcessor.MessageType> = [],
     allowedTypes: Set<MQTTMessageProcessor.MessageType>? = nil,
+    nameResolver: CreatureNameResolver = CreatureNameResolver(),
     retainMessages: Bool = false
 ) -> MQTTMessageProcessor {
     MQTTMessageProcessor(
@@ -52,7 +53,7 @@ private func makeMQTTProcessor(
         hiddenTypes: hiddenTypes,
         allowedTypes: allowedTypes,
         logLevel: .critical,
-        nameResolver: CreatureNameResolver(),
+        nameResolver: nameResolver,
         fetchCreatureName: { _ in nil },
         animationNameResolver: AnimationNameResolver(),
         fetchAnimationName: { _, _ in nil },

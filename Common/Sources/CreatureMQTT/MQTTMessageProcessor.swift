@@ -16,6 +16,7 @@ final class MQTTMessageProcessor: MessageProcessor {
         case log = "log"
         case motorSensors = "motor-sensors"
         case dynamixelSensors = "dynamixel-sensors"
+        case hostSensors = "host-sensors"
         case notice = "notice"
         case playlistStatus = "playlist-status"
         case statusLights = "status-lights"
@@ -190,11 +191,14 @@ final class MQTTMessageProcessor: MessageProcessor {
         publishDate(boardSensorReport.timestamp, components: base + ["timestamp"])
 
         for powerReport in boardSensorReport.powerReports {
-            let powerBase = base + ["power", powerReport.name]
-            publishNumber(powerReport.voltage, components: powerBase + ["voltage"])
-            publishNumber(powerReport.current, components: powerBase + ["current"])
-            publishNumber(powerReport.power, components: powerBase + ["power"])
+            publishPower(powerReport, components: base + ["power", powerReport.name])
         }
+    }
+
+    private func publishPower(_ powerReport: BoardPowerSensors, components base: [String]) {
+        publishNumber(powerReport.voltage, components: base + ["voltage"])
+        publishNumber(powerReport.current, components: base + ["current"])
+        publishNumber(powerReport.power, components: base + ["power"])
     }
 
     func processCacheInvalidation(_ cacheInvalidation: CacheInvalidation) async {
@@ -241,8 +245,41 @@ final class MQTTMessageProcessor: MessageProcessor {
         publishNumber(logItem.thread_id, components: base + ["thread_id"])
     }
 
-    /// Not published yet: decoded so it doesn't land as an unknown message (issue #312).
-    func processHostSensorReport(_ hostSensorReport: HostSensorReport) async {}
+    /// The computer driving the creature (a CM5 carrier, a Pi), apart from the controller board
+    /// inside it (#312). The host chooses the sensor names, and some have spaces ("CM5 5V"), so
+    /// they are slugged for the topic. A reading the host doesn't have is not published: a fan
+    /// with no tachometer is not one at 0 rpm.
+    func processHostSensorReport(_ hostSensorReport: HostSensorReport) async {
+        guard shouldPublish(.hostSensors) else { return }
+        let resolved = resolveCreature(id: hostSensorReport.creatureId)
+        let base = [resolved.topicComponent, "sensors", "host"]
+        publishIdentity(
+            topicComponent: resolved.topicComponent, id: hostSensorReport.creatureId,
+            name: resolved.resolvedName)
+        publishDate(hostSensorReport.timestamp, components: base + ["timestamp"])
+        for temperature in hostSensorReport.temperatures {
+            publishNumber(
+                temperature.temperatureF,
+                components: base + [
+                    "temperatures", temperature.name.topicSlug, "temperature_f",
+                ])
+        }
+        for powerReport in hostSensorReport.powerReports {
+            publishPower(powerReport, components: base + ["power", powerReport.name.topicSlug])
+        }
+        for fan in hostSensorReport.fans {
+            let fanBase = base + ["fans", fan.name.topicSlug]
+            if let rpm = fan.rpm {
+                publishNumber(rpm, components: fanBase + ["rpm"])
+            }
+            if let pwmPercent = fan.pwmPercent {
+                publishNumber(pwmPercent, components: fanBase + ["pwm_percent"])
+            }
+        }
+        if let undervoltage = hostSensorReport.undervoltage {
+            publishBool(undervoltage, components: base + ["undervoltage"])
+        }
+    }
 
     func processMotorSensorReport(_ motorSensorReport: MotorSensorReport) async {
         guard shouldPublish(.motorSensors) else { return }
