@@ -19,6 +19,16 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
+### 0.0j The CM5 carriers' sensors on MQTT — 2026-12-29 (#312, #352, #353)
+
+CLI/agent/MQTT `2.114.0`; the others are unchanged. creature-mqtt publishes each creature's
+`host-sensor-report` under `creatures/<name>/sensors/host/`: `temperatures/<sensor>/temperature_f`,
+`fans/<fan>/{rpm,pwm_percent}`, `power/<rail>/{voltage,current,power}` and `undervoltage`. The
+host names its own sensors, so the names are slugged (`CM5 5V` is `cm5-5v`), and a reading a host
+doesn't have gets no topic. `--no-retain` now works (#352), and creature-mqtt and creature-agent no
+longer abort while shutting down their MQTT client (#353). Still open on #312: whether host
+readings become body facts.
+
 ### 0.0i Less telemetry, the same visibility — 2026-12-17 (#333, #334, #345, #347)
 
 CLI/agent/MQTT `2.113.5`, body `0.2.9`, World `0.76.6`, house `0.10.6`, gateway `0.2.6`. Honeycomb

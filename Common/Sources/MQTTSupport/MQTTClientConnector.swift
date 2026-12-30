@@ -195,7 +195,8 @@ public actor MQTTClientConnector {
         reconnectTask = nil
         await disconnect()
         await withCheckedContinuation { continuation in
-            client.shutdown { error in
+            // `@Sendable` keeps this off the actor: mqtt-nio calls it on a dispatch queue (#353).
+            client.shutdown { @Sendable error in
                 if let error {
                     self.logger.warning(
                         "MQTT client shutdown finished with error: \(MQTTClientConnector.describeMQTTError(error))"

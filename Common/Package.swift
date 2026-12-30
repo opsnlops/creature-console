@@ -323,6 +323,7 @@ let package = Package(
                 "TestTracing",
                 "Observability",
                 "creature-mqtt",
+                "MQTTSupport",
                 "WorldCore",
                 .product(name: "Hummingbird", package: "hummingbird"),
                 .product(name: "HummingbirdTesting", package: "hummingbird"),

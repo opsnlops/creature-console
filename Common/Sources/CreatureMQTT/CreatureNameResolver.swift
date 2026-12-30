@@ -26,12 +26,12 @@ final class CreatureNameResolver: Sendable {
 
         if let name = preferredName, !name.isEmpty {
             state.withLockedValue { $0.cache[id] = name }
-            return (slugify(name), name)
+            return (name.topicSlug, name)
         }
 
         var shouldFetch = false
         if let cached = state.withLockedValue({ $0.cache[id] }) {
-            return (slugify(cached), cached)
+            return (cached.topicSlug, cached)
         }
 
         if fetchIfMissing != nil {
@@ -59,33 +59,5 @@ final class CreatureNameResolver: Sendable {
 
         // Fallback to raw ID if no name available
         return (id, nil)
-    }
-
-    private func slugify(_ value: String) -> String {
-        let lowered = value.lowercased()
-        var scalars = [String.UnicodeScalarView.Element]()
-        var previousSeparator = false
-
-        for scalar in lowered.unicodeScalars {
-            if CharacterSet.alphanumerics.contains(scalar) {
-                scalars.append(scalar)
-                previousSeparator = false
-            } else if scalar == "-" || scalar == "_" {
-                scalars.append(scalar)
-                previousSeparator = true
-            } else if CharacterSet.whitespacesAndNewlines.contains(scalar) || scalar == "/" {
-                if !previousSeparator {
-                    scalars.append("-")
-                    previousSeparator = true
-                }
-            } else {
-                // Skip other symbols entirely
-                continue
-            }
-        }
-
-        let result = String(String.UnicodeScalarView(scalars)).trimmingCharacters(
-            in: CharacterSet(charactersIn: "-_"))
-        return result.isEmpty ? value : result
     }
 }

@@ -55,11 +55,10 @@ extension CreatureMQTT {
         @OptionGroup()
         var mqttOptions: MQTTOptions
 
-        mutating func run() async throws {
+        func run() async throws {
             let otelServices = try bootstrapObservability(
                 serviceName: "creature-mqtt", serviceVersion: CreatureMQTT.configuration.version)
 
-            mqttOptions.retain = true
             let loggerLevel = debug ? Logger.Level.debug : logLevel.level
 
             let mqttManager = MQTTClientManager(options: mqttOptions, logLevel: loggerLevel)

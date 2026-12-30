@@ -24,9 +24,16 @@ Key flags:
 - Attributes are scalar, not JSON. Examples:
   - `creatures/<name>/sensors/board/temperature_f`
   - `creatures/<name>/sensors/board/power/vbus/voltage`
-  - `creatures/<name>/runtime/activity/state`
+  - `creatures/<name>/sensors/host/temperatures/rp1/temperature_f`
+  - `creatures/<name>/sensors/host/fans/cpu/rpm`
+  - `creatures/<name>/sensors/host/fans/cpu/pwm_percent`
+  - `creatures/<name>/sensors/host/power/cm5-5v/voltage`
+  - `creatures/<name>/sensors/host/undervoltage`
+  - `creatures/<name>/activity/state`
   - `creatures/<name>/idle/enabled`
-  - `system/counters/events_processed`
+  - `creatures/system/counters/events_processed`
+
+`sensors/board` is the controller board inside the creature; `sensors/host` is the computer driving it (a CM5 carrier, a Pi). Which host readings appear depends on the hardware, and one the host doesn't have is not published: a fan with no tachometer has no `rpm` topic, rather than 0.
 
 ## Behavior
 - Uses the existing Common websocket decoding; no new DTOs.
