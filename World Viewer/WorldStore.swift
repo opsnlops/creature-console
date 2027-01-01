@@ -255,9 +255,14 @@ final class WorldStore {
     /// place, April's fix, and the place the world has her at. The world holds more current
     /// facts than the 500 a snapshot carries, and on 2026-10-22 the dentist's pin and her fix
     /// were not among them (#258).
-    static let wholePredicates = [
-        WorldFacts.placeGeo, WorldFacts.locationGPS, WorldFacts.presencePlace,
-    ]
+    static let wholePredicates =
+        [
+            WorldFacts.placeGeo, WorldFacts.locationGPS, WorldFacts.presencePlace,
+        ] + QuietKind.all.map(\.predicate)
+
+    /// What April has asked the birds to let be right now (#356). A quiet that runs out leaves
+    /// `facts` when its window closes.
+    var activeQuiets: [ActiveQuiet] { ActiveQuiet.among(facts, at: Date()) }
 
     /// Fills in the kinds held whole, after a snapshot or a refresh replaced the facts.
     private func loadWholeKinds() async throws {

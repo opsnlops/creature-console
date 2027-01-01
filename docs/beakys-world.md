@@ -19,6 +19,33 @@ This section is intentionally operational and time-sensitive. It gives the next 
 enough context to continue without reconstructing the implementation from chat history. **Keep it
 current in the same commit as the code it describes.**
 
+### 0.0l The microphones' kill switch — 2026-12-31 (#357)
+
+"Beaky, ignore what I say for the next hour" keeps `house · house.hearing_quiet` with an expiry, and
+`creature-audio-processor` 0.4.0 then transcribes nothing from any mic. World Viewer's Quiet panel, a
+typed message, or the time running out ends it; nothing spoken does. The details are in
+[stt-to-world-plan.md](stt-to-world-plan.md). Agent `2.115.0` teaches the birds the words, World
+`0.78.0` has its meaning and protects it from the librarian, World Viewer `0.29.0` has its row. None is
+deployed yet. Until the agent is, no bird knows how to turn it on, but the processor already obeys the
+fact. Next: ask the judge during the pause, then join split sentences.
+
+### 0.0k The birds can hear April: step 1 — 2026-12-31 (#355)
+
+First used live 2026-12-31. World `0.77.0` and World Viewer `0.28.0` carry its console side; neither is deployed yet.
+`creature-audio-sender` (her Mac's mic) streams to `creature-audio-processor` (Whisper small.en on
+fuzzball's GPU, for testing). A remark goes to the World as an ordinary `PersonUtterance`, `spoken`
+from `speech_to_text`, only when she pressed the talk switch first. The C++ is in `creature-audio`.
+`ConversationItem` has an optional `modality`, filled in at ingest, and World Viewer marks spoken
+turns with a mic. The processor ignores the birds' own voices by following Creature Server's `creature-activity`
+(step 2 of [stt-to-world-plan.md](stt-to-world-plan.md), built the same evening, works live).
+By default nothing is sent until April presses the switch. **Step 3a, the always-on
+rehearsal, is running from 2026-12-31:** the judge records what it would have sent, and she marks mistakes with `x`.
+The TV stays off for it. `a` in the sender lets the judge send remarks by itself, for a supervised try at just talking
+(off at every start, and after 10 idle minutes).
+
+World Viewer `0.28.0` also has a **Quiet** panel (#356): the cameras' and games' quiet hours,
+with the time left and an End Now button. It needs no World change.
+
 ### 0.0j The CM5 carriers' sensors on MQTT — 2026-12-29 (#312, #352, #353)
 
 CLI/agent/MQTT `2.114.0`; the others are unchanged. creature-mqtt publishes each creature's

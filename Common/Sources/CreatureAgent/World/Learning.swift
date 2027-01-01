@@ -223,7 +223,11 @@ struct LearnedFact: Equatable, Sendable {
         be for a while, keep that too, so the house stops offering them: [learned: the house | \
         house.cameras_quiet | the yard guy is working | 1h] - and the same for a game, with \
         house.games_quiet: [learned: the house | house.games_quiet | watching a movie | 1h]. End \
-        either with none when she says you may talk about it again. When April tells you how \
+        either with none when she says you may talk about it again. When April asks you to ignore \
+        what she says, or to stop listening - to her, not about the cameras or a game - keep it \
+        as [learned: the house | house.hearing_quiet | April asked | 1h], an hour unless she says \
+        how long. The microphones then hear nothing, so tell her it ends by itself, or when she \
+        types to you. End it with none when she says you may listen again. When April tells you how \
         far behind her TV is on the game, keep it in seconds, for today: [learned: the house | \
         house.games_delay | 15 | today]; the house then holds each play that long. When April tells you where she is while she is out, keep \
         it on her, naming the place with its kind: [learned: person: April | presence.place | \
