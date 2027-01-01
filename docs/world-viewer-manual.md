@@ -345,7 +345,9 @@ The things April can ask the birds to let be for a while, and whether each is on
 sidebar counts how many are on. **End Now** ends it at once, the same way a bird does when she
 says they may talk about it again. One that is off shows what to say to turn it on.
 
-The microphones' quiet, `house.hearing_quiet`, gets a row when the microphones obey it (#355).
+**Microphones** (`0.29.0`, #357) is everything she says aloud. While it is on, `creature-audio`
+turns nothing it hears into text, so she can't end it by talking: End Now and typing to a bird are
+the ways, or waiting.
 
 ## How it follows the world
 

@@ -294,6 +294,10 @@ log says "Old news; no scene".
 no scene. The rest is the ordinary scene machinery, including the facts on each floor offer
 (so the birds also know it is 66 degrees and the cameras are otherwise quiet).
 
+**A quiet hour for the microphones** (`0.78.0`, #357). `house · house.hearing_quiet` is kept the same
+way, but silences no event here. `creature-audio-processor` obeys it: while it holds, nothing said
+aloud is turned into text, so nothing spoken reaches the World.
+
 **A quiet hour for the game** (`0.67.0`, #272). April: "Beaky, ignore the game for the next
 hour." It works like the cameras' quiet: a bird keeps `house · house.games_quiet` with an expiry
 from her words, and ends it with `none`. While it holds, no game event opens a scene. The game
@@ -1309,7 +1313,8 @@ barn (the new workshop).
   - `stale`: a fact it names was superseded, expired, or is gone
   - `guarded`, which covers:
     - the protected kinds: `visitor.*`, `presence.*`, `sighting.identified`,
-      `house.cameras_quiet`, `identity.pronouns`
+      `house.cameras_quiet`, `house.games_quiet`, `house.hearing_quiet`, `house.games_delay`,
+      `identity.pronouns`
     - a kind that already has a meaning
     - a rewrite onto a name that holds a fact it doesn't fold in (keeping it would end that
       fact)

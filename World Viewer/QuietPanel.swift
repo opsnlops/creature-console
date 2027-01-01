@@ -1,7 +1,8 @@
 import SwiftUI
 import WorldCore
 
-/// Something April can ask the birds to let be for a while: the cameras (#220), a game (#272).
+/// Something April can ask the birds to let be for a while: the cameras (#220), a game (#272),
+/// or everything she says (#357).
 struct QuietKind: Identifiable, Hashable, Sendable {
     let predicate: String
     let title: String
@@ -13,7 +14,7 @@ struct QuietKind: Identifiable, Hashable, Sendable {
 
     var id: String { predicate }
 
-    /// Only what something obeys. `house.hearing_quiet` joins when the microphones do (#355).
+    /// Only what something obeys.
     static let all = [
         QuietKind(
             predicate: WorldFacts.camerasQuiet, title: "Cameras", systemImage: "video.slash",
@@ -23,6 +24,10 @@ struct QuietKind: Identifiable, Hashable, Sendable {
             predicate: WorldFacts.gamesQuiet, title: "Games", systemImage: "football",
             effect: "The birds don't bring up the game. The score is still kept.",
             ask: "Beaky, ignore the game for the next hour."),
+        QuietKind(
+            predicate: WorldFacts.hearingQuiet, title: "Microphones", systemImage: "mic.slash",
+            effect: "Nothing said aloud is turned into text. Typing still works.",
+            ask: "Beaky, ignore what I say for the next hour."),
     ]
 }
 

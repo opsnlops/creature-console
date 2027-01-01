@@ -3,7 +3,7 @@
 Status: step 1 works, and April first talked to the birds with it on 2026-12-31. Step 2 was built the same
 evening and works live too. Step 3 is a plan.
 Tracked in [#355](https://github.com/opsnlops/creature-console/issues/355). The C++ is in its own
-repository, `creature-audio`, on April's Mac for now.
+repository, `creature-audio`, private on GitHub.
 
 **Goal:** April says something out loud and the birds answer, the same way they do when she types.
 
@@ -113,7 +113,7 @@ the birds. A bird joining a work call is much worse than a remark she has to rep
 | | What | Done when |
 |---|---|---|
 | 3a | **Rehearse.** The mic stays on for a few ordinary days and the judge only records what it would have sent. The switch still decides. | We know how many wrong yeses a day brings, and from what kind of talk |
-| 3b | **The kill switch** (below) | "Ignore what I say for the next hour" holds through a restart, and nothing leaves the processor |
+| 3b | **The kill switch** (below), built 2026-12-31 | "Ignore what I say for the next hour" holds through a restart, and nothing leaves the processor |
 | 3c | **Finish the sentence.** If a remark sounds unfinished, wait a little longer and join the next piece to it | A pause in the middle of a sentence no longer makes two remarks |
 | 3d | **The judge decides,** in one room, with the switch kept as a way to force it | April talks for an evening without touching the keyboard |
 | 3e | **Fixed mics in rooms,** with `place_evidence` | See #355 |
@@ -182,26 +182,27 @@ It isn't 3d. She has to be at the keyboard, it starts off every time, `a` stops 
 
 ### The kill switch: "Beaky, ignore what I say for the next hour"
 
-April asked for this on 2026-12-31. It is required before the mics are always on (3d).
-It works like the cameras' and the games' quiet hours: the bird she tells keeps a fact with an expiry,
-`[learned: the house | house.hearing_quiet | April asked | 1h]`, and `none` ends it early.
+Built 2026-12-31 (#357): `creature-audio` 0.4.0, World `0.78.0`, World Viewer `0.29.0`, agent `2.115.0`. It is required
+before the mics are always on (3d). It works like the cameras' and the games' quiet hours: the bird she tells keeps a
+fact with an expiry, `[learned: the house | house.hearing_quiet | April asked | 1h]`.
 
-World Viewer's Quiet panel (#356) shows the cameras' and games' quiet hours with the time left and a button to end each.
-Add this one to `QuietKind.all` when the processor obeys it, not before. That button is also the way to end it while the
-birds can't hear her.
-
-- While it holds, the processor sends nothing to the World **and nothing to OpenAI**. Camera quiet only
-  stops scenes, but here her words must not leave the processor at all.
-- It covers every mic.
-- If the processor can't find out whether it is quiet, it acts as if it is.
-- The bird says so only once the fact is stored, so April knows it worked.
-- The sender shows that it is quiet and until when, and World Viewer shows the fact.
+- **Nothing is transcribed while it holds.** The processor throws the sound away before the speech detector sees it, so
+  nothing reaches Whisper, OpenAI or the World. What she was saying when it began is dropped too.
+- It covers every mic, and holds through a restart of the processor or the World.
+- If the processor can't reach the World for 5 seconds, it acts as if the quiet is on, until it can ask again.
+- The sender shows that it is quiet, why, and until when. Pressing space does nothing meanwhile.
 - It is not a way to stop the microphone. Stopping the sender does that.
 
-**Ending it early.** It ends by itself when the time is up, or she can type it in the Communicator. The talk switch
-can't be the way, because production won't have one. Proposed: Whisper keeps running on our own machine and
-checks each remark for one fixed phrase, "Beaky, you can listen again". Everything else is thrown away unread, and
-nothing leaves the machine. The alternative is to transcribe nothing at all, and then only typing or time ends it.
+**Ending it early.** World Viewer's End Now (#356), or typing to a bird, who keeps `none`. Otherwise it ends by itself.
+Nothing she says aloud can end it. April chose this on 2026-12-31; a spoken phrase, which would mean Whisper keeps
+listening on our own machine, may come later.
+
+**How the processor knows.** It follows the World's `/v1/stream` and reads the fact again whenever a change mentions it,
+which takes milliseconds. The stream sends nothing, not even its headers, until something happens, so a broken one looks
+like a quiet house. That is why it also reads the fact every 30 seconds.
+
+**When it takes effect.** A bird's answer is spoken as it is written and the fact is stored after it, so she may say
+"okay" a moment before the mics go quiet. The sender shows when they really have.
 
 ### Later
 
@@ -261,6 +262,4 @@ confidence are on the stored utterance, but the conversation row does not show t
 
 ## Open decisions for April
 
-1. Ending the quiet early: may Whisper keep listening on our own machine for one phrase, or should it
-   transcribe nothing at all?
-2. Packaging, before the first Debian package: see `docs/packaging.md` in `creature-audio`.
+1. Packaging, before the first Debian package: see `docs/packaging.md` in `creature-audio`.

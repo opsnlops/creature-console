@@ -37,6 +37,12 @@ public enum WorldFacts {
     /// (#272). April: "Beaky, ignore the game for the next hour." The game is still recorded -
     /// `game.playing` keeps the score and the ball - and no scene opens for it.
     public static let gamesQuiet = "house.games_quiet"
+    /// `house · house.hearing_quiet` "April asked", valid an hour: the microphones' kill switch
+    /// (#357). April: "Beaky, ignore what I say for the next hour." While it holds,
+    /// creature-audio-processor turns nothing it hears into text, so nothing reaches the birds
+    /// or leaves the house. Nothing she says aloud can end it: a bird ends it with `none` when
+    /// she types, or she presses End Now in World Viewer.
+    public static let hearingQuiet = "house.hearing_quiet"
     /// `house · house.games_delay` "15", valid until the day ends: how many seconds April's TV
     /// runs behind the game feed (#288). April: "I can just tell Beaky what the latency is of
     /// YouTube TV and she sets it. Have it take effect for just one game." While it holds, every
@@ -246,6 +252,8 @@ public enum WorldFacts {
             "April asked the birds to let the cameras be until this ends, and why; the house opens no scene for a camera sighting while it holds, and the sightings are still recorded",
         gamesQuiet:
             "April asked the birds to let the game be until this ends, and why; the house opens no scene for a score or a change of possession while it holds, and the game is still recorded - the score and who has the ball are still known",
+        hearingQuiet:
+            "April asked the microphones to ignore everything she says until this ends; nothing said aloud is heard while it holds, and she can still type",
         gamesDelay:
             "how many seconds April's TV runs behind the game feed today; the house holds every play that long, so the birds hear of it as she sees it, and the score you know is the score on her screen",
         visitorExpected:

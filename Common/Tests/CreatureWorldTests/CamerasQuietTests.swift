@@ -103,5 +103,8 @@ struct QuietKindsTests {
         #expect(Household.quiet(over: HouseEvents.doorUnlocked) == nil)
         #expect(WorldFacts.meanings[WorldFacts.gamesQuiet]?.isEmpty == false)
         #expect(LibrarianFiling.isProtected(WorldFacts.gamesQuiet))
+        // The microphones' own (#357): creature-audio obeys it, and it silences no event.
+        #expect(WorldFacts.meanings[WorldFacts.hearingQuiet]?.isEmpty == false)
+        #expect(LibrarianFiling.isProtected(WorldFacts.hearingQuiet))
     }
 }
