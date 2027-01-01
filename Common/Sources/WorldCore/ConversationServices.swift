@@ -242,7 +242,8 @@ public actor PersonUtteranceIngressService: PersonUtteranceIngress {
                     createdAt: utterance.occurredAt,
                     utteranceID: utterance.utteranceID,
                     trace: utterance.trace,
-                    aloneWith: addressee.alone ? characterID : nil
+                    aloneWith: addressee.alone ? characterID : nil,
+                    modality: utterance.modality
                 )
             )
             let stored = try await repository.prepare(proposed)

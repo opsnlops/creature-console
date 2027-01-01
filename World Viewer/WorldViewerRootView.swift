@@ -12,6 +12,7 @@ enum WorldPanel: String, CaseIterable, Identifiable {
     case entities = "Entities"
     case nightly = "Nightly"
     case house = "House"
+    case quiet = "Quiet"
     case places = "Places"
     case timers = "Timers"
 
@@ -29,6 +30,7 @@ enum WorldPanel: String, CaseIterable, Identifiable {
         case .entities: "person.text.rectangle"
         case .nightly: "moon.stars"
         case .house: "lightbulb.2"
+        case .quiet: "bell.slash"
         case .places: "map"
         case .timers: "hourglass"
         }
@@ -71,6 +73,7 @@ struct WorldViewerRootView: View {
                 case .entities: EntitiesPanel(store: store, scried: $scried)
                 case .nightly: NightlyPanel(store: store, scried: $scried)
                 case .house: HousePanel(store: store)
+                case .quiet: QuietPanel(store: store)
                 case .places: PlacesPanel(store: store)
                 case .timers: TimersPanel(store: store, scried: $scried)
                 }
@@ -128,6 +131,7 @@ struct WorldViewerRootView: View {
         case .facts: store.facts.count
         case .entities: store.knownEntities.count
         case .nightly, .page, .house, .places: 0
+        case .quiet: store.activeQuiets.count
         case .timers: store.timers.count
         }
     }

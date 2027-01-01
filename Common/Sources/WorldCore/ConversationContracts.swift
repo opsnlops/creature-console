@@ -218,6 +218,9 @@ public struct ConversationItem: Hashable, Sendable, Codable {
     /// A bird's line as its voice performed it, cue and all (#270); `text` is its words. Nil
     /// when the line had no cue, or was never spoken aloud.
     public var performed: String?
+    /// How a person's turn reached the house: typed, or said aloud to a microphone (#355). Nil
+    /// for a bird's turn, and for turns from before the World kept it.
+    public var modality: UtteranceModality?
 
     public init(
         itemID: ConversationItemID = .generated(),
@@ -231,7 +234,8 @@ public struct ConversationItem: Hashable, Sendable, Codable {
         responseID: ResponseID? = nil,
         trace: W3CTraceContext? = nil,
         aloneWith: EntityID? = nil,
-        performed: String? = nil
+        performed: String? = nil,
+        modality: UtteranceModality? = nil
     ) throws {
         try validateConversationText(text)
         if let performed { try validateConversationText(performed) }
@@ -255,6 +259,7 @@ public struct ConversationItem: Hashable, Sendable, Codable {
         self.trace = trace
         self.aloneWith = aloneWith
         self.performed = performed
+        self.modality = modality
     }
 
     /// Whether `characterID` heard this: everything said to the room, and a whisper to it. A
@@ -282,7 +287,8 @@ public struct ConversationItem: Hashable, Sendable, Codable {
             responseID: container.decodeIfPresent(ResponseID.self, forKey: .responseID),
             trace: container.decodeIfPresent(W3CTraceContext.self, forKey: .trace),
             aloneWith: container.decodeIfPresent(EntityID.self, forKey: .aloneWith),
-            performed: container.decodeIfPresent(String.self, forKey: .performed)
+            performed: container.decodeIfPresent(String.self, forKey: .performed),
+            modality: container.decodeIfPresent(UtteranceModality.self, forKey: .modality)
         )
     }
 
@@ -300,6 +306,7 @@ public struct ConversationItem: Hashable, Sendable, Codable {
         case trace
         case aloneWith = "alone_with"
         case performed
+        case modality
     }
 }
 

@@ -122,6 +122,30 @@ struct ConversationContractTests {
         }
     }
 
+    /// What `creature-audio-processor` sends. Its own tests (`PersonUtterance_test.cpp`) check
+    /// that it writes exactly this, so change them together.
+    @Test("A spoken remark from creature-audio decodes as April's turn (#355)")
+    func spokenRemarkFromCreatureAudioDecodes() throws {
+        let json = """
+            {"schema_version": 1,
+             "utterance_id": "utterance:11111111-2222-4333-8444-555555555555",
+             "conversation_id": "conversation:april-house",
+             "speaker_id": "person:april",
+             "addressee_ids": ["character:beaky"],
+             "text": "Caroll, what did you think of that?",
+             "modality": "spoken",
+             "source": "speech_to_text",
+             "source_id": "creature-audio:mac",
+             "occurred_at": "2026-12-31T19:04:05.123Z",
+             "confidence": 0.875}
+            """
+        let utterance = try WorldJSON.makeDecoder().decode(
+            PersonUtterance.self, from: Data(json.utf8))
+        #expect(utterance.modality == .spoken)
+        #expect(utterance.source == .speechToText)
+        #expect(utterance.confidence == 0.875)
+    }
+
     @Test("Delivery decisions enforce route privacy")
     func deliveryRouteAndPrivacyMustAgree() throws {
         let presence = try makePresence(state: .home, physicallyAudible: true)

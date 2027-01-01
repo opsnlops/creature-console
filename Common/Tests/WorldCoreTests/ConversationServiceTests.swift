@@ -37,6 +37,7 @@ struct ConversationServiceTests {
                 to: service
             )
             #expect(result.disposition == .accepted)
+            #expect(result.conversationItem.modality == adapter.modality)
             percepts.append(try #require(await sink.percepts.first))
         }
 
@@ -310,6 +311,20 @@ struct ConversationServiceTests {
         let encoded = try WorldJSON.makeEncoder().encode(day)
         #expect(try WorldJSON.makeDecoder().decode(DayDigest.self, from: encoded) == day)
         #expect(String(decoding: encoded, as: UTF8.self).contains("\"alone_with\""))
+    }
+
+    @Test("An item keeps whether April typed or spoke, and an older item decodes without it (#355)")
+    func howAprilSaidItIsKept() throws {
+        var item = try makePriorItem()
+        item.modality = .spoken
+        let data = try WorldJSON.makeEncoder().encode(item)
+        #expect(String(decoding: data, as: UTF8.self).contains(#""modality":"spoken""#))
+        #expect(try WorldJSON.makeDecoder().decode(ConversationItem.self, from: data) == item)
+        item.modality = nil
+        let older = try WorldJSON.makeEncoder().encode(item)
+        #expect(!String(decoding: older, as: UTF8.self).contains("modality"))
+        #expect(
+            try WorldJSON.makeDecoder().decode(ConversationItem.self, from: older).modality == nil)
     }
 
     @Test("An utterance ID cannot be reused to make Beaky hear different words")

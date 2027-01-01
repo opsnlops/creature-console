@@ -67,6 +67,9 @@ struct ConversationTurnRow: View {
                     TraceLink(trace: item.trace)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
+                    if item.modality == .spoken {
+                        SpokenLabel()
+                    }
                     if let bird = item.aloneWith {
                         WhisperedLabel(bird: bird)
                     }
@@ -137,6 +140,16 @@ struct PerformedLine: View {
             rest = rest[range.upperBound...]
         }
         return styled + AttributedString(rest)
+    }
+}
+
+/// Said aloud and heard by a microphone (#355), so a word here may be one that was misheard.
+struct SpokenLabel: View {
+    var body: some View {
+        Label("spoken", systemImage: "mic.fill")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .help("Said aloud and turned into text, so a word may have been misheard")
     }
 }
 

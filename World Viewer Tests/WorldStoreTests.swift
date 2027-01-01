@@ -336,6 +336,69 @@ struct WorldStoreTests {
         )
     }
 
+    private func makeQuiet(
+        _ predicate: String, _ value: WorldJSONValue, from start: Date, until end: Date?
+    ) throws -> Fact {
+        try Fact(
+            factID: .generated(), subjectID: try EntityID(validating: "house:test"),
+            predicate: predicate, value: value,
+            epistemic: EpistemicState(type: .reported, confidence: 1),
+            validFrom: start, validTo: end, derivedFrom: [],
+            producer: FactProducer(kind: "reducer", id: "given-facts", version: "1"))
+    }
+
+    @Test(
+        "A quiet hour shows with its reason and its end, past the snapshot's cap, and can be ended (#356)"
+    )
+    func quietHoursShowAndEnd() async throws {
+        let now = Date()
+        let end = now.addingTimeInterval(3_600)
+        let quiet = try makeQuiet(
+            WorldFacts.camerasQuiet, .string("the gutters are being cleaned"), from: now, until: end
+        )
+        let world = ScriptedWorld(history: [])
+        await world.hold(whole: [quiet])
+        await world.script([
+            .snapshot(
+                WorldSnapshot(
+                    latestSequence: 0, facts: [try makeFact()], timers: [],
+                    factsTruncated: true, timersTruncated: false)),
+            .hold,
+        ])
+        let store = makeStore(world)
+
+        store.start()
+        defer { store.stop() }
+        try await settle { store.streamState == .live }
+
+        let active = try #require(store.activeQuiets.first)
+        #expect(store.activeQuiets.count == 1)
+        #expect(active.kind.title == "Cameras")
+        #expect(active.reason == "the gutters are being cleaned")
+        #expect(active.until == end)
+
+        await store.forget(active.house, active.kind.predicate)
+        #expect(await world.forgotten == ["house:test \(WorldFacts.camerasQuiet)"])
+        #expect(store.lastError == nil)
+    }
+
+    @Test("A quiet that has run out, or was ended, isn't on (#356)")
+    func onlyQuietsInForceCount() throws {
+        let now = Date()
+        let hourAgo = now.addingTimeInterval(-3_600)
+        let past = try makeQuiet(
+            WorldFacts.camerasQuiet, .string("a nap"), from: hourAgo, until: now)
+        let ended = try makeQuiet(
+            WorldFacts.gamesQuiet, .null, from: now, until: now.addingTimeInterval(1))
+        #expect(ActiveQuiet.among([past, ended, try makeFact()], at: now).isEmpty)
+
+        let open = try makeQuiet(
+            WorldFacts.gamesQuiet, .string("a movie"), from: hourAgo, until: nil)
+        let active = ActiveQuiet.among([past, open], at: now)
+        #expect(active.map(\.kind.title) == ["Games"])
+        #expect(active.first?.until == nil)
+    }
+
     private func makeFact() throws -> Fact {
         try Fact(
             factID: .generated(), subjectID: april, predicate: "presence.state",
@@ -381,6 +444,8 @@ actor ScriptedWorld {
     private var deliveries: [CharacterDeliveryRecord] = []
     /// Where the Viewer asked the world to keep each place it moved.
     private(set) var pins: [EntityID: PlacePlacement] = [:]
+    /// What the Viewer asked the world to forget, as "subject predicate".
+    private(set) var forgotten: [String] = []
     /// Every current fact, for a read by predicate: more than a snapshot carries.
     private(set) var whole: [Fact] = []
 
@@ -403,6 +468,10 @@ actor ScriptedWorld {
 
     func pin(_ place: EntityID, _ placement: PlacePlacement) {
         pins[place] = placement
+    }
+
+    func forget(_ subjectID: EntityID, _ predicate: String) {
+        forgotten.append("\(subjectID.rawValue) \(predicate)")
     }
 
     func hold(whole facts: [Fact]) {
@@ -540,7 +609,7 @@ extension ScriptedScryer: WorldCasting {
     }
 
     func forget(_ subjectID: EntityID, _ predicate: String, by wizard: String) async throws {
-        throw WorldConversationClientError.unexpectedResponse
+        await world.forget(subjectID, predicate)
     }
 
     func applyFiling(_ filing: EventID, _ selection: FilingSelection) async throws

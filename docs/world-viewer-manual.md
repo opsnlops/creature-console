@@ -2,9 +2,9 @@
 
 World Viewer is the wizard's window on Creature World: a macOS app that watches a world live and
 shows, without a terminal, exactly what the world has sequenced, what it believes, what it has
-promised itself, and what it decided to do with each of Beaky's turns. It is **read-only by
-construction** — there is no write path in the app, so it can be pointed at production without a
-second thought.
+promised itself, and what it decided to do with each of Beaky's turns. Looking changes nothing. The
+few things that do change the world are buttons and edits you make on purpose: Forget, End Now, a
+fact's meaning, a scene's description, a place on the map, and applying a night's filing.
 
 Issue: [#101](https://github.com/opsnlops/creature-console/issues/101) (VW-010). Plan:
 [`world-viewer-plan.md`](world-viewer-plan.md). Design: [`beakys-world.md`](beakys-world.md).
@@ -66,7 +66,9 @@ router: the scene performs its lines together, so beneath it is the **scene chip
 or `failed: <error_code>` in red with Creature Server's reason beneath. Hover for the scene ID,
 when it opened, how many of its turns were spoken, and the performance ID. A bird's turn with
 neither chip says so — "No delivery or scene record among those loaded" — because the Viewer
-holds the newest deliveries and scenes, not all of them. A whisper ("@beaky …") and the bird's answer to it carry
+holds the newest deliveries and scenes, not all of them. A turn you said aloud carries **🎙 spoken**
+(`0.28.0`, World `0.77.0`, #355): it was turned into text, so a word may have been misheard.
+A whisper ("@beaky …") and the bird's answer to it carry
 **🔒 whispered with Beaky** (`0.23.1`, World `0.64.2`, #261): it is between April and that bird,
 and no other bird hears it, live or at night. A fact a bird learned in a whisper carries the same
 mark in the Facts and Entities panels (`0.23.2`, World `0.64.3`, #263): only that bird is handed
@@ -335,6 +337,15 @@ place (Return or clicking away saves it), and the **Birds may ask** switch takes
 birds' list; the World then refuses it too. A row says "draft" until you change it; after that
 the World keeps your words and a new draft never replaces them. The drafts came from the scene
 YAML in ha-config. The birds pick up a change within ten minutes, when they next refresh.
+
+### Quiet (`0.28.0`, #356)
+
+The things April can ask the birds to let be for a while, and whether each is on: the cameras
+(#220) and a game (#272). One that is on shows her reason, a countdown, and when it ends, and the
+sidebar counts how many are on. **End Now** ends it at once, the same way a bird does when she
+says they may talk about it again. One that is off shows what to say to turn it on.
+
+The microphones' quiet, `house.hearing_quiet`, gets a row when the microphones obey it (#355).
 
 ## How it follows the world
 
