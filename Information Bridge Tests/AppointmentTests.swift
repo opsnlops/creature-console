@@ -82,7 +82,7 @@ struct AppointmentTests {
         let appointment = book.apply(reading, mailedOn: mailed, zone: pacific, atHome: atHome)!
         #expect(appointment.entityID.rawValue == "event:mail-whidbeypestcontrol-20260915")
         #expect(appointment.window == nil)
-        let wanted = book.wanted(zone: pacific, house: house)
+        let wanted = book.wanted(zone: pacific, house: house, now: mailed)
         let event = wanted["appointment:\(appointment.key)"]!
         #expect(event.entityID == appointment.entityID)
         #expect(event.facts["calendar.title"] == .string("Monthly Service (Whidbey Pest Control)"))
@@ -103,7 +103,7 @@ struct AppointmentTests {
         var cancelled = reading
         cancelled.isCancellation = true
         book.apply(cancelled, mailedOn: mailed + 86_400, zone: pacific, atHome: true)
-        #expect(book.wanted(zone: pacific, house: house).isEmpty)
+        #expect(book.wanted(zone: pacific, house: house, now: mailed).isEmpty)
         // A week after the day, it is let go.
         book.forgetPast(now: mailed + 14 * 86_400, zone: pacific)
         #expect(book.appointments.isEmpty)
@@ -176,7 +176,7 @@ struct AppointmentTests {
             timeWords: "2:30 PM", atAprilsHome: false, isCancellation: false)
         let appointment = book.apply(reading, mailedOn: mailed, zone: pacific, atHome: false)!
         #expect(appointment.window! == (870, 930))
-        let wanted = book.wanted(zone: pacific, house: house)
+        let wanted = book.wanted(zone: pacific, house: house, now: mailed)
         #expect(wanted.count == 1)
         #expect(
             wanted.values.first?.facts["calendar.when"]

@@ -100,7 +100,7 @@ actor RemindersSource {
             items = try await read(now.addingTimeInterval(-ReminderFacts.doneLingers))
             var wanted: [String: FactLedger.Wanted] = [:]
             for item in items {
-                wanted[item.identifier] = ReminderFacts.facts(from: item, zone: zone)
+                wanted[item.identifier] = ReminderFacts.facts(from: item, zone: zone, now: now)
             }
             // The world, both ways, only from a source that saw something.
             var held: [EntityID: Set<String>]?

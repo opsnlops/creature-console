@@ -109,7 +109,7 @@ enum CalendarFacts {
     /// Facts for one event, valid until 90 days after it ends so "when was Jesse last here?"
     /// has an answer, then gone.
     static func facts(
-        from item: CalendarItem, resolver: PersonResolver, zone: TimeZone, now: Date = Date()
+        from item: CalendarItem, resolver: PersonResolver, zone: TimeZone, now: Date
     ) -> FactLedger.Wanted {
         var facts: [String: WorldJSONValue] = [
             "calendar.title": .string(item.title),
@@ -150,7 +150,7 @@ enum CalendarFacts {
     /// when it is not this one: "Tuesday, September 21, 2027 at 3:45 PM". A recurring event
     /// fills a year of instances, and a yearless date left Beaky unable to tell the 2027
     /// training from tomorrow's (#206).
-    static func when(_ item: CalendarItem, zone: TimeZone, now: Date = Date()) -> String {
+    static func when(_ item: CalendarItem, zone: TimeZone, now: Date) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = zone
         formatter.locale = Locale(identifier: "en_US_POSIX")

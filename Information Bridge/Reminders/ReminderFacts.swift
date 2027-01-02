@@ -42,7 +42,7 @@ enum ReminderFacts {
     /// abandoned, not overdue, and the world lets it go.
     static let overdueLingers: TimeInterval = 14 * 86_400
 
-    static func facts(from item: ReminderItem, zone: TimeZone, now: Date = Date())
+    static func facts(from item: ReminderItem, zone: TimeZone, now: Date)
         -> FactLedger.Wanted
     {
         var facts: [String: WorldJSONValue] = [
@@ -67,7 +67,7 @@ enum ReminderFacts {
         }
         let validUntil: Date?
         if item.isCompleted {
-            validUntil = (item.completedAt ?? Date()).addingTimeInterval(doneLingers)
+            validUntil = (item.completedAt ?? now).addingTimeInterval(doneLingers)
         } else if let due = item.due {
             validUntil = due.addingTimeInterval(overdueLingers)
         } else {
@@ -94,7 +94,7 @@ enum ReminderFacts {
 
     /// "Friday, September 18 at 9:00 AM" or "Friday, September 18" - and the year when it is
     /// not this one, so a date far off is never read as this week (#206).
-    static func when(_ due: Date, hasTime: Bool, zone: TimeZone, now: Date = Date()) -> String {
+    static func when(_ due: Date, hasTime: Bool, zone: TimeZone, now: Date) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = zone
         formatter.locale = Locale(identifier: "en_US_POSIX")

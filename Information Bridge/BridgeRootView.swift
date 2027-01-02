@@ -386,7 +386,7 @@ private struct AppointmentsList: View {
                     if !appointment.service.isEmpty {
                         Text(appointment.service).lineLimit(1)
                     }
-                    Text(AppointmentFacts.when(appointment, zone: .current))
+                    Text(AppointmentFacts.when(appointment, zone: .current, now: Date()))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -331,7 +331,7 @@ struct AppointmentBook: Sendable, Codable {
 
     /// What the world should hold: an event per appointment, and a visitor on the house for
     /// the ones at the house. A cancelled appointment holds nothing.
-    func wanted(zone: TimeZone, house: EntityID) -> [String: FactLedger.Wanted] {
+    func wanted(zone: TimeZone, house: EntityID, now: Date) -> [String: FactLedger.Wanted] {
         var result: [String: FactLedger.Wanted] = [:]
         for (key, appointment) in appointments where !appointment.cancelled {
             let (start, end) = appointment.span(zone: zone)
@@ -340,7 +340,7 @@ struct AppointmentBook: Sendable, Codable {
                 ? appointment.business : "\(appointment.service) (\(appointment.business))"
             var facts: [String: WorldJSONValue] = [
                 "calendar.title": .string(title),
-                "calendar.when": .string(AppointmentFacts.when(appointment, zone: zone)),
+                "calendar.when": .string(AppointmentFacts.when(appointment, zone: zone, now: now)),
                 "calendar.starts_at": .string(WorldJSON.timestamp(start)),
                 "calendar.ends_at": .string(WorldJSON.timestamp(end)),
                 "calendar.calendar": .string("Mail"),
@@ -354,7 +354,7 @@ struct AppointmentBook: Sendable, Codable {
                     entityID: house,
                     facts: [
                         "visitor.expected": .string(
-                            "\(appointment.business)\(appointment.service.isEmpty ? "" : " for \(appointment.service)"), \(AppointmentFacts.when(appointment, zone: zone))"
+                            "\(appointment.business)\(appointment.service.isEmpty ? "" : " for \(appointment.service)"), \(AppointmentFacts.when(appointment, zone: zone, now: now))"
                         )
                     ],
                     validUntil: end.addingTimeInterval(2 * 3_600))
@@ -376,7 +376,7 @@ enum AppointmentFacts {
 
     /// "Thursday, September 18, 8:00–10:00 AM" or "Thursday, September 18 (time not given)".
     /// "Wednesday, September 16, 8–10 AM", with the year when it is not this one (#206).
-    static func when(_ appointment: Appointment, zone: TimeZone, now: Date = Date()) -> String {
+    static func when(_ appointment: Appointment, zone: TimeZone, now: Date) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = zone
         formatter.locale = Locale(identifier: "en_US_POSIX")

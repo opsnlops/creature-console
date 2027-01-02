@@ -135,7 +135,7 @@ struct CalendarTests {
             from: item(
                 "Deck boards", attendees: [.init(name: "J. Alvarez", email: "jesse@example.com")],
                 location: "Home"),
-            resolver: resolver, zone: pacific)
+            resolver: resolver, zone: pacific, now: thursday)
         #expect(byAttendee.entityID.rawValue == "event:abc-123-20260917")
         #expect(byAttendee.facts["calendar.title"] == .string("Deck boards"))
         #expect(byAttendee.facts["calendar.when"] == .string("Thursday, September 17 at 2:00 PM"))
@@ -148,23 +148,23 @@ struct CalendarTests {
         #expect(byAttendee.validUntil == thursday.addingTimeInterval(7_200 + 90 * 86_400))
 
         let byTitle = CalendarFacts.facts(
-            from: item("Jesse - deck boards 2pm"), resolver: resolver, zone: pacific)
+            from: item("Jesse - deck boards 2pm"), resolver: resolver, zone: pacific, now: thursday)
         #expect(byTitle.facts["calendar.with"] == .string("person:jesse"))
 
         let nobody = CalendarFacts.facts(
-            from: item("Dentist", allDay: true), resolver: resolver, zone: pacific)
+            from: item("Dentist", allDay: true), resolver: resolver, zone: pacific, now: thursday)
         #expect(nobody.facts["calendar.with"] == nil)
 
         // April's own word in the notes beats the guess, either way.
         var told = item("Dentist")
         told.notes = "bring the forms\nBeaky: person:jesse"
         #expect(
-            CalendarFacts.facts(from: told, resolver: resolver, zone: pacific)
+            CalendarFacts.facts(from: told, resolver: resolver, zone: pacific, now: thursday)
                 .facts["calendar.with"] == .string("person:jesse"))
         var notJesse = item("Jesse - deck boards")
         notJesse.notes = "beaky: nobody"
         #expect(
-            CalendarFacts.facts(from: notJesse, resolver: resolver, zone: pacific)
+            CalendarFacts.facts(from: notJesse, resolver: resolver, zone: pacific, now: thursday)
                 .facts["calendar.with"] == nil)
         #expect(nobody.facts["calendar.when"] == .string("Thursday, September 17 (all day)"))
         #expect(nobody.facts["calendar.all_day"] == .bool(true))

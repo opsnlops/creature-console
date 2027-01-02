@@ -18,7 +18,7 @@ struct RemindersTests {
             identifier: "3B2A-VET", list: "Home", title: "Call the vet",
             notes: "Beaky: person:polly\nabout the cat", due: due, dueHasTime: true, priority: 1,
             isCompleted: false, completedAt: nil)
-        let wanted = ReminderFacts.facts(from: timed, zone: zone)
+        let wanted = ReminderFacts.facts(from: timed, zone: zone, now: due)
         #expect(wanted.entityID.rawValue == "reminder:3b2a-vet")
         #expect(wanted.facts["reminder.title"] == .string("Call the vet"))
         #expect(wanted.facts["reminder.due"] == .string("Friday, September 18 at 4:00 PM"))
@@ -34,7 +34,7 @@ struct RemindersTests {
         let allDay = ReminderItem(
             identifier: "BINS", list: "Home", title: "Bins out", notes: "", due: day,
             dueHasTime: false, priority: 0, isCompleted: false, completedAt: nil)
-        let bins = ReminderFacts.facts(from: allDay, zone: zone)
+        let bins = ReminderFacts.facts(from: allDay, zone: zone, now: due)
         #expect(bins.facts["reminder.due"] == .string("Friday, September 18"))
         #expect(bins.facts["reminder.all_day"] == .bool(true))
         #expect(bins.facts["reminder.priority"] == nil)
@@ -43,7 +43,7 @@ struct RemindersTests {
         let done = ReminderItem(
             identifier: "PLANTS", list: "Home", title: "Water plants", notes: "", due: nil,
             dueHasTime: false, priority: 9, isCompleted: true, completedAt: doneAt)
-        let plants = ReminderFacts.facts(from: done, zone: zone)
+        let plants = ReminderFacts.facts(from: done, zone: zone, now: due)
         #expect(plants.facts["reminder.completed"] == .bool(true))
         #expect(plants.facts["reminder.completed_at"] == .string(WorldJSON.timestamp(doneAt)))
         #expect(plants.facts["reminder.due"] == nil)
@@ -53,7 +53,7 @@ struct RemindersTests {
         let open = ReminderItem(
             identifier: "SOMEDAY", list: "Home", title: "Learn the ukulele", notes: "", due: nil,
             dueHasTime: false, priority: 0, isCompleted: false, completedAt: nil)
-        #expect(ReminderFacts.facts(from: open, zone: zone).validUntil == nil)
+        #expect(ReminderFacts.facts(from: open, zone: zone, now: due).validUntil == nil)
         #expect(ReminderFacts.worldOnly == ["reminder.due_at", "reminder.completed_at"])
     }
 

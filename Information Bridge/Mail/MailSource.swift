@@ -255,7 +255,8 @@ actor MailSource {
         try? encoder.encode(appointments).write(to: appointmentsFile, options: .atomic)
         try? encoder.encode(Seen(readingVersion: Self.readingVersion, identifiers: seen))
             .write(to: seenFile, options: .atomic)
-        let wanted = book.wanted.merging(appointments.wanted(zone: zone, house: house)) { _, new in
+        let wanted = book.wanted.merging(appointments.wanted(zone: zone, house: house, now: now)) {
+            _, new in
             new
         }
         let cast = await ledger.reconcile(

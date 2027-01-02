@@ -125,7 +125,7 @@ actor CalendarSource {
             var wanted: [String: FactLedger.Wanted] = [:]
             for item in items {
                 wanted[item.identifier] = CalendarFacts.facts(
-                    from: item, resolver: resolver, zone: zone)
+                    from: item, resolver: resolver, zone: zone, now: now)
             }
             // The world's side of it, both ways: an event the world lacks is cast again
             // whatever this ledger remembers, and an event the world still holds inside the
